@@ -7,7 +7,7 @@ export const SHARED_MAIL_DOMAINS: ReadonlySet<string> = new Set([
   "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
   "yahoo.com", "ymail.com", "rocketmail.com", "icloud.com", "me.com", "mac.com", "aol.com",
   "proton.me", "protonmail.com", "pm.me", "gmx.com", "gmx.net", "gmx.us", "zoho.com",
-  "mail.com", "fastmail.com", "hey.com", "duck.com", "yandex.com",
+  "mail.com", "email.com", "fastmail.com", "hey.com", "duck.com", "yandex.com",
   // Internet-provider mailboxes: home and small-shop addresses that name an
   // ISP, not the person's company.
   "att.net", "sbcglobal.net", "bellsouth.net", "pacbell.net", "prodigy.net", "swbell.net",
@@ -15,7 +15,7 @@ export const SHARED_MAIL_DOMAINS: ReadonlySet<string> = new Set([
   "frontier.com", "frontiernet.net", "windstream.net", "centurylink.net", "q.com",
   "embarqmail.com", "roadrunner.com", "rr.com", "twc.com", "optonline.net", "juno.com",
   "netzero.net", "netzero.com", "mchsi.com", "suddenlink.net", "cableone.net",
-  "northstate.net", "tds.net", "ptd.net", "spectrum.net", "yahoo.co.uk", "aim.com",
+  "northstate.net", "citlink.net", "knology.net", "tds.net", "ptd.net", "spectrum.net", "yahoo.co.uk", "aim.com",
 ]);
 
 const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;

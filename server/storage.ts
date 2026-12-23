@@ -7740,7 +7740,11 @@ export class DatabaseStorage {
           values.push({ prospectId: p.id, tagId: t.id });
         }
       }
-      await tx.insert(contactTagAssignments).values(values).onConflictDoNothing();
+      // Postgres allows 65,535 parameters a statement; a 50k-row import needs more.
+      const CHUNK = 10_000;
+      for (let i = 0; i < values.length; i += CHUNK) {
+        await tx.insert(contactTagAssignments).values(values.slice(i, i + CHUNK)).onConflictDoNothing();
+      }
       return okProspects.length;
     });
   }

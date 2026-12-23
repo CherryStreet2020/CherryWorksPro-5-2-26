@@ -67,6 +67,25 @@ function mapPlanDataToProspect(
   };
 }
 
+/**
+ * The changes an import row makes to a contact that already exists: only what
+ * the row actually says. A blank cell never erases a saved value, and a file
+ * with no lifecycle or source column leaves both alone.
+ */
+function mapPlanDataToPatch(
+  data: ValidatedImportRow,
+  orgId: string,
+  brandId: string,
+): Partial<InsertMarketingProspect> {
+  const { orgId: _o, brandId: _b, lifecycleStage, leadSource, ...fields } = mapPlanDataToProspect(data, orgId, brandId);
+  const patch: Partial<InsertMarketingProspect> = Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value != null),
+  );
+  if (data.lifecycleStage && data.lifecycleStage === lifecycleStage) patch.lifecycleStage = lifecycleStage;
+  if (data.source) patch.leadSource = leadSource;
+  return patch;
+}
+
 function errMsg(err: unknown): string {
   return sanitizeErrorMessage(
     err instanceof Error ? err : new Error(String(err)),
@@ -132,13 +151,20 @@ export async function runContactImportJob(
       }
     }
 
-    const existingEmails = new Set<string>();
+    const existingByEmail = new Map<string, string>();
+    // Deleted contacts keep their row (and the unique index still covers it),
+    // so a row for one brings it back instead of inserting a second.
+    const deletedByEmail = new Map<string, string>();
     if (candidateEmails.size > 0) {
       // Sprint 2o.0 5b1c: dedupe lookup retargeted from client_contacts
       // (legacy PSO) to marketing_prospects so the marketing OS no longer
       // depends on the PSO contact tables (HR4).
       const existingRows = await db
-        .select({ email: marketingProspects.email })
+        .select({
+          id: marketingProspects.id,
+          email: marketingProspects.email,
+          deletedAt: marketingProspects.deletedAt,
+        })
         .from(marketingProspects)
         .where(
           and(
@@ -151,7 +177,10 @@ export async function runContactImportJob(
           ),
         );
       for (const r of existingRows) {
-        if (r.email) existingEmails.add(r.email.trim().toLowerCase());
+        if (!r.email) continue;
+        const key = r.email.trim().toLowerCase();
+        if (r.deletedAt) deletedByEmail.set(key, r.id);
+        else existingByEmail.set(key, r.id);
       }
     }
 
@@ -159,7 +188,7 @@ export async function runContactImportJob(
       rows,
       mapping,
       dedupeStrategy,
-      existingEmails,
+      existingEmails: new Set(existingByEmail.keys()),
     });
 
     let created = 0;
@@ -186,12 +215,22 @@ export async function runContactImportJob(
             // createProspect. createProspect does not emit per-row activities
             // (the import emits one `imported` summary row per touched
             // prospect at the end), so no emit-suppression flag is needed.
-            const inserted = await storage.createProspect(
-              mapPlanDataToProspect(plan.data, orgId, brandId),
-              { companyName: plan.data.companyName ?? null },
-            );
+            const values = mapPlanDataToProspect(plan.data, orgId, brandId);
+            const companyName = plan.data.companyName ?? null;
+            const deletedId = deletedByEmail.get(plan.data.email?.trim().toLowerCase() ?? "");
+            let id: string;
+            if (deletedId) {
+              // Comes back as the file describes it, like a new contact. An
+              // unsubscribe or bounce stays: the person's choice outlives a delete.
+              await storage.restoreProspect(deletedId, orgId);
+              const restored = await storage.updateProspect(deletedId, orgId, { ...values, companyId: null });
+              if (restored) await storage.linkProspectToCompany(restored, { companyName });
+              id = deletedId;
+            } else {
+              id = (await storage.createProspect(values, { companyName })).id;
+            }
             created++;
-            taggableProspectIds.push(inserted.id);
+            taggableProspectIds.push(id);
           } catch (insertErr: unknown) {
             errors.push({
               rowIndex: plan.rowIndex,
@@ -199,40 +238,20 @@ export async function runContactImportJob(
             });
           }
         } else if (plan.action === "update") {
-          const [existing] = await db
-            .select({ id: marketingProspects.id })
-            .from(marketingProspects)
-            .where(
-              and(
-                eq(marketingProspects.orgId, orgId),
-                eq(marketingProspects.brandId, brandId),
-                eq(sql`lower(${marketingProspects.email})`, plan.emailKey),
-              ),
-            )
-            .limit(1);
-          if (!existing) {
-            const inserted = await storage.createProspect(
-              mapPlanDataToProspect(plan.data, orgId, brandId),
-              { companyName: plan.data.companyName ?? null },
-            );
-            created++;
-            taggableProspectIds.push(inserted.id);
-          } else {
-            // Sprint 2o.0 5b1d (HR4): update via updateProspect. Pass only the
-            // marketing-prospect-shaped patch (orgId/brandId immutable here).
-            const { orgId: _o, brandId: _b, ...patch } =
-              mapPlanDataToProspect(plan.data, orgId, brandId);
-            void _o;
-            void _b;
-            const after = await storage.updateProspect(existing.id, orgId, patch);
-            // Links the contact to a company if it has none yet; never
-            // moves one that is already linked.
-            if (after) {
-              await storage.linkProspectToCompany(after, { companyName: plan.data.companyName ?? null });
-            }
-            updated++;
-            taggableProspectIds.push(existing.id);
+          // The planner only plans an update for an email in this map.
+          const existingId = existingByEmail.get(plan.emailKey)!;
+          // Sprint 2o.0 5b1d (HR4): update via updateProspect. Pass only the
+          // marketing-prospect-shaped patch (orgId/brandId immutable here).
+          const after = await storage.updateProspect(
+            existingId, orgId, mapPlanDataToPatch(plan.data, orgId, brandId),
+          );
+          // Links the contact to a company if it has none yet; never
+          // moves one that is already linked.
+          if (after) {
+            await storage.linkProspectToCompany(after, { companyName: plan.data.companyName ?? null });
           }
+          updated++;
+          taggableProspectIds.push(existingId);
         } else if (plan.action === "skip") {
           skipped++;
         } else {
@@ -286,7 +305,7 @@ export async function runContactImportJob(
     }
 
     const status =
-      errors.length > 0 && created === 0 && updated === 0
+      errors.length > 0 && created === 0 && updated === 0 && skipped === 0
         ? "failed"
         : "completed";
 
