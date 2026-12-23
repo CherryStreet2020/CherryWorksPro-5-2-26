@@ -37,23 +37,23 @@ async function create(path: string, body: object): Promise<string> {
   return created.id;
 }
 
-// Own records, not "whatever the list returns first": another file running in
-// parallel can delete a borrowed record between the lookup and the check.
+// Own project, not "whatever the list returns first": another file running in
+// parallel can delete a borrowed one between the lookup and the check.
 beforeAll(async () => {
   await login();
   const name = `Get By Id ${Date.now()}`;
   clientId = await create("/api/clients", { name });
   realProjectId = await create("/api/projects", { clientId, name, status: "ACTIVE" });
-  realInvoiceId = await create("/api/invoices", {
-    clientId,
-    issuedDate: "2026-01-15",
-    dueDate: "2026-02-14",
-    lines: [{ description: "Get by id", quantity: "1", unitRate: "100.00" }],
-  });
+
+  // The invoice is borrowed: creating one here can take the number another
+  // file's invoice is about to use (numbers are read, then saved separately).
+  const invRes = await fetch(`${BASE}/api/invoices`, { headers: authHeaders() });
+  const invoices = await invRes.json();
+  if (invoices.length > 0) realInvoiceId = invoices[0].id;
 });
 
 afterAll(async () => {
-  const paths = [`/api/invoices/${realInvoiceId}`, `/api/projects/${realProjectId}`, `/api/clients/${clientId}`];
+  const paths = [`/api/projects/${realProjectId}`, `/api/clients/${clientId}`];
   for (const path of paths) {
     if (path.endsWith("/")) continue;
     await fetch(`${BASE}${path}`, { method: "DELETE", headers: { ...authHeaders(), "X-CSRF-Token": csrfToken } }).catch(() => {});
