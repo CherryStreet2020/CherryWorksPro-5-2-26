@@ -674,19 +674,39 @@ export class DatabaseStorage {
     };
   }
 
+  /**
+   * All or nothing: a refused or failed delete leaves the client untouched.
+   * Contacts, notes and activity history go with the client. Anything
+   * financial or customer-facing blocks the delete instead. Portal blocks and
+   * SLA overrides follow their own ON DELETE rules.
+   */
   async deleteClient(id: string, orgId: string): Promise<{ deleted: boolean; conflict?: string }> {
-    const projectRefs = await db.select({ id: projects.id }).from(projects).where(and(eq(projects.clientId, id), eq(projects.orgId, orgId))).limit(1);
-    if (projectRefs.length > 0) return { deleted: false, conflict: "projects" };
+    return db.transaction(async (tx) => {
+      // Locks the client row, so nothing new can be linked to it between the
+      // checks and the delete.
+      const [client] = await tx.select({ id: clients.id }).from(clients)
+        .where(and(eq(clients.id, id), eq(clients.orgId, orgId))).for("update");
+      if (!client) return { deleted: true };
 
-    const invoiceRefs = await db.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.clientId, id), eq(invoices.orgId, orgId))).limit(1);
-    if (invoiceRefs.length > 0) return { deleted: false, conflict: "invoices" };
+      const blockers = [
+        ["projects", projects],
+        ["invoices", invoices],
+        ["estimates", estimates],
+        ["recurring invoices", recurringInvoiceTemplates],
+        ["expenses", expenses],
+        ["support cases", supportCases],
+      ] as const;
+      for (const [conflict, table] of blockers) {
+        const [ref] = await tx.select({ id: table.id }).from(table).where(eq(table.clientId, id)).limit(1);
+        if (ref) return { deleted: false, conflict };
+      }
 
-    const estimateRefs = await db.select({ id: estimates.id }).from(estimates).where(and(eq(estimates.clientId, id), eq(estimates.orgId, orgId))).limit(1);
-    if (estimateRefs.length > 0) return { deleted: false, conflict: "estimates" };
-
-    await db.delete(clientContacts).where(and(eq(clientContacts.clientId, id), eq(clientContacts.orgId, orgId)));
-    await db.delete(clients).where(and(eq(clients.id, id), eq(clients.orgId, orgId)));
-    return { deleted: true };
+      await tx.delete(clientActivities).where(eq(clientActivities.clientId, id));
+      await tx.delete(clientNotes).where(eq(clientNotes.clientId, id));
+      await tx.delete(clientContacts).where(eq(clientContacts.clientId, id));
+      await tx.delete(clients).where(eq(clients.id, id));
+      return { deleted: true };
+    });
   }
 
   async getContactsByClient(clientId: string, orgId: string): Promise<ClientContact[]> {
