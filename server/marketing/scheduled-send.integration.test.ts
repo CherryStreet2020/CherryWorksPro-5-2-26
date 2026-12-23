@@ -41,6 +41,18 @@ vi.mock("../email/smtp-transport", () => ({
   createEnvTransporter: createEnvTransporterMock,
 }));
 
+// No body is known to break the parser (deep nesting did, before parse5 8.1.1),
+// so a marked body stands in for one that does.
+const UNPARSEABLE = "<!--unparseable-->";
+vi.mock("parse5", async (importOriginal) => {
+  const real = await importOriginal<typeof import("parse5")>();
+  const parse = ((html: string, options?: object) => {
+    if (html.startsWith("<!--unparseable-->")) throw new RangeError("Maximum call stack size exceeded");
+    return real.parse(html, options);
+  }) as typeof real.parse;
+  return { ...real, parse };
+});
+
 import {
   processScheduledCampaigns,
   processScheduledSequenceEnrollments,
@@ -1135,8 +1147,7 @@ describe("processScheduledCampaigns — open / click tracking", () => {
 
   it("sends untracked when the body cannot be parsed or tracking throws", async () => {
     const tracking = await import("./tracking");
-    // parse5 overflows its stack on this, even once warmed up by other tests.
-    const deep = "<template>".repeat(40_000);
+    const deep = `${UNPARSEABLE}<p data-mark="${randomUUID()}"><a href="https://example.com/d">d</a></p>`;
     const injectedMark = `inject-${randomUUID()}`;
     const injected = `<p data-mark="${injectedMark}"><a href="https://example.com/i">i</a></p>`;
 
@@ -1372,8 +1383,7 @@ describe("processScheduledSequenceEnrollments — open / click tracking", () => 
   });
 
   it("sends untracked when the step body cannot be parsed", async () => {
-    // parse5 overflows its stack on this, even once warmed up by other tests.
-    const deep = "<template>".repeat(40_000);
+    const deep = `${UNPARSEABLE}<p data-mark="${randomUUID()}"><a href="https://example.com/d">d</a></p>`;
     const seqId = await makeSequence();
     await makeStep({ sequenceId: seqId, stepOrder: 0, delayDays: 0, body: deep });
     const prospect = await seqContact();
