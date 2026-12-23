@@ -47,6 +47,27 @@ describe("SendEmailModal default recipients", () => {
     expect(sends[0].cc).toEqual(["ap@example.com"]);
   });
 
+  it("has the billing CC in place the instant Send unlocks", async () => {
+    let resolve!: (v: unknown) => void;
+    const { ui, sends } = setup(() => new Promise((r) => { resolve = r; }));
+    const send = ui.getByTestId("button-confirm-send") as HTMLButtonElement;
+    // Click as soon as the button is enabled in the page, before React gets a
+    // later turn to run anything else. act() would hide that gap, so it's off here.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    const observer = new MutationObserver(() => { if (!send.disabled && sends.length === 0) send.click(); });
+    observer.observe(send, { attributes: true });
+    try {
+      resolve([{ id: "ap", email: "ap@example.com", role: "billing", isPrimary: false }]);
+      await waitFor(() => expect(sends).toHaveLength(1), { timeout: 10_000 });
+    } finally {
+      observer.disconnect();
+      env.IS_REACT_ACT_ENVIRONMENT = before;
+    }
+    expect(sends[0].cc).toEqual(["ap@example.com"]);
+  });
+
   it("keeps the billing CC when org settings arrive after the contacts", async () => {
     const { ui, rerender } = setup(async () => [{ id: "ap", email: "ap@example.com", role: "billing", isPrimary: false }]);
     await settled(ui);

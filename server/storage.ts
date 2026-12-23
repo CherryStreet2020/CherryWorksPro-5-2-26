@@ -8769,7 +8769,8 @@ export class DatabaseStorage {
       .select()
       .from(marketingProspects)
       .where(and(...this.prospectListWheres(orgId, opts)))
-      .orderBy(desc(marketingProspects.createdAt))
+      // id breaks ties, so offset pages never repeat or skip a row.
+      .orderBy(desc(marketingProspects.createdAt), asc(marketingProspects.id))
       .limit(opts?.limit ?? 200)
       .offset(opts?.offset ?? 0);
   }
@@ -9040,7 +9041,8 @@ export class DatabaseStorage {
       .select({ company: marketingCompanies, contactsCount })
       .from(marketingCompanies)
       .where(and(...this.companyListWheres(orgId, opts)))
-      .orderBy(asc(marketingCompanies.name))
+      // Names repeat; id breaks ties, so offset pages never repeat or skip a row.
+      .orderBy(asc(marketingCompanies.name), asc(marketingCompanies.id))
       .limit(opts?.limit ?? 200)
       .offset(opts?.offset ?? 0);
     return rows.map((r) => ({ ...r.company, contactsCount: r.contactsCount }));
@@ -9068,7 +9070,9 @@ export class DatabaseStorage {
     if (opts?.brandId) {
       // A company's domain is unique across the org, so one company can serve
       // contacts of several brands. A brand sees companies it created plus
-      // companies any of its contacts are linked to.
+      // companies any of its contacts are linked to. A brandless (auto-created)
+      // company that no brand's live contact links to any more shows under every
+      // brand: otherwise nobody could reach it while its domain stays taken.
       wheres.push(or(
         eq(marketingCompanies.brandId, opts.brandId),
         inArray(
@@ -9082,6 +9086,16 @@ export class DatabaseStorage {
               isNotNull(marketingProspects.companyId),
               isNull(marketingProspects.deletedAt),
             )),
+        ),
+        and(
+          isNull(marketingCompanies.brandId),
+          sql`NOT EXISTS (
+            SELECT 1 FROM marketing_prospects p
+            WHERE p.company_id = ${marketingCompanies.id}
+              AND p.org_id = ${orgId}
+              AND p.brand_id IS NOT NULL
+              AND p.deleted_at IS NULL
+          )`,
         ),
       )!);
     }

@@ -260,6 +260,37 @@ describe("companies list", () => {
     expect(forA2[0].contactsCount).toBe(1);
   });
 
+  it("keeps an auto-created company reachable after its last contact is unlinked or deleted", async () => {
+    const d = dom("orphan");
+    const p1 = await newProspect(ORG_A, brandA.id, `o1@${d}`);
+    const p2 = await newProspect(ORG_A, brandA.id, `o2@${d}`);
+    const seenBy = async (brandId: string) =>
+      (await storage.listMarketingCompaniesByOrg(ORG_A, { brandId, search: d })).map((c) => c.id);
+
+    // While a brand's contact links to it, only that brand sees it.
+    expect(await seenBy(brandA.id)).toEqual([p1.companyId]);
+    expect(await seenBy(brandA2.id)).toEqual([]);
+
+    await storage.updateProspect(p1.id, ORG_A, { companyId: null });
+    await storage.softDeleteProspect(p2.id, ORG_A);
+    expect(await seenBy(brandA.id)).toEqual([p1.companyId]);
+    expect(await seenBy(brandA2.id)).toEqual([p1.companyId]);
+    expect(await storage.countMarketingCompaniesByOrg(ORG_A, { brandId: brandA.id, search: d })).toBe(1);
+  });
+
+  it("pages through same-named companies in a fixed order", async () => {
+    const name = `Same Name ${RUN_TAG}`;
+    const made = await db.insert(marketingCompanies)
+      .values(Array.from({ length: 9 }, () => ({ orgId: ORG_A, brandId: brandA.id, name })))
+      .returning({ id: marketingCompanies.id });
+    const paged: string[] = [];
+    for (let offset = 0; offset < 9; offset += 2) {
+      const rows = await storage.listMarketingCompaniesByOrg(ORG_A, { brandId: brandA.id, search: name, limit: 2, offset });
+      paged.push(...rows.map((r) => r.id));
+    }
+    expect(paged).toEqual(made.map((m) => m.id).sort());
+  });
+
   it("filters active, deleted only, or all", async () => {
     const live = await storage.createMarketingCompany({ orgId: ORG_A, brandId: brandA.id, name: `Live ${RUN_TAG}`, domain: dom("live") });
     const dead = await storage.createMarketingCompany({ orgId: ORG_A, brandId: brandA.id, name: `Dead ${RUN_TAG}`, domain: dom("dead") });

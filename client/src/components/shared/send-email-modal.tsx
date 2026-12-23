@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/components/shared/format";
@@ -221,7 +221,9 @@ export function SendEmailModal({
 
   // Recipients reset only when the dialog opens or the client changes — not when
   // org settings or totals arrive late, which would drop the billing CCs.
-  useEffect(() => {
+  // Layout effects, this one and the defaults below: they finish before the page
+  // can take a click, so Send never unlocks ahead of the billing CCs.
+  useLayoutEffect(() => {
     if (open) {
       const ce = (clientEmail || "").trim();
       setRecipients(ce ? [ce] : []);
@@ -242,7 +244,7 @@ export function SendEmailModal({
   // Smart default once contacts load: To = client email (else the first contact,
   // matching the server's precedence), CC = billing contacts — exactly who the
   // server would email if nothing were chosen, now visible and editable.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || touchedRef.current || !contacts) return;
     const ce = (clientEmail || "").trim();
     const first = ce ? [ce] : recipientOptions.slice(0, 1).map((o) => o.email);
