@@ -50,7 +50,9 @@ describe("client detail: Time & Billing sees every entry, not the ten most recen
       expect(r.status, `entry ${i}`).toBe(200);
       entryIds.push((await r.json()).id);
     }
-  });
+    // 16 requests in a row, while the rest of the suite is logging in: about 1s
+    // alone, but 20-30s in a full run, which is the default limit.
+  }, 90_000);
 
   it("GET /api/clients/:id returns the full list and a ten-row recent sample", async () => {
     const res = await api("GET", `/api/clients/${clientId}`, admin);
