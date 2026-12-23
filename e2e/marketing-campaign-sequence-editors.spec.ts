@@ -4,7 +4,7 @@
  * Validates the two new editor pages from a real admin's POV in a browser:
  *
  *  Campaigns (/marketing/campaigns)
- *    - Create draft via UI: form fields drive the live EmailPreview as the
+ *    - Create draft via UI: form fields drive the live SentEmailPreview as the
  *      planner types (subject, body, from-name, from-email, reply-to all
  *      mirror into the inbox-preview card)
  *    - Save → row appears in the table
@@ -14,8 +14,8 @@
  *  Sequences (/marketing/sequences)
  *    - Create draft with multiple steps; first-step body drives preview
  *    - Add a second step; switching the active step swaps the preview body
- *      and the "signature title" line ("Sends on enrollment" vs
- *      "Waits N days after previous step")
+ *      and the "signature title" line ("Sends as soon as a contact is enrolled" vs
+ *      "Sends N days after the previous step")
  *    - Adjust per-step delay → step card label and preview signature update
  *    - Reorder steps (move-up button) → order persists in the cards
  *    - Save → sequence shows up in the table
@@ -27,12 +27,15 @@
 process.env.MARKETING_OS_ENABLED = "true";
 process.env.VITE_MARKETING_OS_ENABLED = "true";
 
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Locator } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
 const ADMIN_EMAIL = "dean@cherrystconsulting.com";
 const ADMIN_PASS = "CherryWorks2026!";
+
+/** The email body, which the preview renders inside its sandboxed frame. */
+const bodyOf = (preview: Locator) => preview.frameLocator('[data-testid="frame-email-body"]').locator("body");
 
 async function login(request: APIRequestContext) {
   // First call discovers if the user is a multi-org match. In that case
@@ -171,7 +174,7 @@ test.describe("Marketing OS — campaign + sequence editor end-to-end", () => {
     // Open create form
     await page.click('[data-testid="button-new-campaign"]');
     await expect(page.locator('[data-testid="form-create-campaign"]')).toBeVisible();
-    const preview = page.locator('[data-testid="premium-email-preview"]');
+    const preview = page.locator('[data-testid="sent-email-preview"]');
     await expect(preview).toBeVisible();
 
     // Type fields and assert the live preview mirrors them.
@@ -185,10 +188,10 @@ test.describe("Marketing OS — campaign + sequence editor end-to-end", () => {
     await expect(preview).toContainText(CAMPAIGN_FROM_EMAIL);
 
     await page.fill('[data-testid="input-campaign-reply-to"]', CAMPAIGN_REPLY_TO);
-    await expect(preview).toContainText(`Reply: ${CAMPAIGN_REPLY_TO}`);
+    await expect(preview).toContainText(`Replies go to ${CAMPAIGN_REPLY_TO}`);
 
     await page.fill('[data-testid="input-campaign-body"]', CAMPAIGN_BODY);
-    await expect(preview).toContainText(CAMPAIGN_BODY);
+    await expect(bodyOf(preview)).toContainText(CAMPAIGN_BODY);
 
     // Save the draft
     await page.click('[data-testid="button-save-campaign"]');
@@ -208,13 +211,13 @@ test.describe("Marketing OS — campaign + sequence editor end-to-end", () => {
     await expect(page.locator('[data-testid="form-edit-campaign"]')).toBeVisible();
     await expect(page.locator('[data-testid="input-campaign-subject"]')).toHaveValue(CAMPAIGN_SUBJECT);
 
-    const editPreview = page.locator('[data-testid="premium-email-preview"]');
+    const editPreview = page.locator('[data-testid="sent-email-preview"]');
     await page.fill('[data-testid="input-campaign-subject"]', CAMPAIGN_NEW_SUBJECT);
     await expect(editPreview).toContainText(CAMPAIGN_NEW_SUBJECT);
     await expect(editPreview).not.toContainText(CAMPAIGN_SUBJECT);
 
     await page.fill('[data-testid="input-campaign-body"]', CAMPAIGN_NEW_BODY);
-    await expect(editPreview).toContainText(CAMPAIGN_NEW_BODY);
+    await expect(bodyOf(editPreview)).toContainText(CAMPAIGN_NEW_BODY);
 
     await page.click('[data-testid="button-save-campaign"]');
     await expect(page.locator('[data-testid="form-edit-campaign"]')).toBeHidden({ timeout: 10_000 });
@@ -243,13 +246,13 @@ test.describe("Marketing OS — campaign + sequence editor end-to-end", () => {
     await page.fill('[data-testid="input-sequence-reply-to"]', CAMPAIGN_REPLY_TO);
 
     // Step 1 (auto-created on entry, "Send immediately").
-    const seqPreview = page.locator('[data-testid="premium-email-preview"]');
-    await expect(seqPreview).toContainText("Sends on enrollment");
+    const seqPreview = page.locator('[data-testid="sent-email-preview"]');
+    await expect(seqPreview).toContainText("Sends as soon as a contact is enrolled");
 
     await page.fill('[data-testid="input-step-subject-0"]', STEP1_SUBJECT);
     await page.fill('[data-testid="input-step-body-0"]', STEP1_BODY);
     await expect(seqPreview).toContainText(STEP1_SUBJECT);
-    await expect(seqPreview).toContainText(STEP1_BODY);
+    await expect(bodyOf(seqPreview)).toContainText(STEP1_BODY);
 
     // Add step 2 — automatically becomes active per addStep().
     await page.click('[data-testid="button-add-step"]');
@@ -257,25 +260,25 @@ test.describe("Marketing OS — campaign + sequence editor end-to-end", () => {
     await expect(page.locator('[data-testid="step-editor-1"]')).toBeVisible();
 
     // Default delay is 3 — preview should reflect it before any edits.
-    await expect(seqPreview).toContainText("Waits 3 days after previous step");
+    await expect(seqPreview).toContainText("Sends 3 days after the previous step");
 
     await page.fill('[data-testid="input-step-delay-1"]', "5");
-    await expect(seqPreview).toContainText("Waits 5 days after previous step");
+    await expect(seqPreview).toContainText("Sends 5 days after the previous step");
     await expect(page.locator('[data-testid="step-card-1"]')).toContainText("Wait 5 days");
 
     await page.fill('[data-testid="input-step-subject-1"]', STEP2_SUBJECT);
     await page.fill('[data-testid="input-step-body-1"]', STEP2_BODY);
     await expect(seqPreview).toContainText(STEP2_SUBJECT);
-    await expect(seqPreview).toContainText(STEP2_BODY);
+    await expect(bodyOf(seqPreview)).toContainText(STEP2_BODY);
     // Step 1 content must NOT be in the preview while step 2 is active.
-    await expect(seqPreview).not.toContainText(STEP1_BODY);
+    await expect(bodyOf(seqPreview)).not.toContainText(STEP1_BODY);
 
     // Switch back to step 1 — preview re-mirrors step 1.
     await page.click('[data-testid="step-card-0"]');
     await expect(seqPreview).toContainText(STEP1_SUBJECT);
-    await expect(seqPreview).toContainText(STEP1_BODY);
-    await expect(seqPreview).toContainText("Sends on enrollment");
-    await expect(seqPreview).not.toContainText(STEP2_BODY);
+    await expect(bodyOf(seqPreview)).toContainText(STEP1_BODY);
+    await expect(seqPreview).toContainText("Sends as soon as a contact is enrolled");
+    await expect(bodyOf(seqPreview)).not.toContainText(STEP2_BODY);
 
     // Reorder: move step 2 up so it becomes step 1.
     // After the swap, the (former) step 2 card lives at index 0 and the

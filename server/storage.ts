@@ -8826,25 +8826,40 @@ export class DatabaseStorage {
     }));
   }
 
-  /** Sets the same fields on many prospects of one org. Returns how many rows changed. */
+  /**
+   * Sets the same fields on many live prospects of one org and returns the rows
+   * it changed. Unsubscribing keeps a contact's first timestamp, like the
+   * email-link path: `newlyUnsubscribed` is false for one already unsubscribed,
+   * and such a contact still takes a lifecycle stage sent in the same patch.
+   */
   async bulkUpdateProspects(
     orgId: string,
     ids: string[],
     patch: { lifecycleStage?: MarketingProspectLifecycleStage; unsubscribedAt?: Date },
-  ): Promise<Array<{ id: string; brandId: string | null }>> {
-    if (ids.length === 0) return [];
-    const wheres: SQL[] = [
+  ): Promise<Array<{ id: string; brandId: string | null; newlyUnsubscribed: boolean }>> {
+    const { lifecycleStage, unsubscribedAt } = patch;
+    if (ids.length === 0 || (!lifecycleStage && !unsubscribedAt)) return [];
+    const live = and(
       eq(marketingProspects.orgId, orgId),
       inArray(marketingProspects.id, ids),
       isNull(marketingProspects.deletedAt),
-    ];
-    // Unsubscribing keeps the first timestamp, like the email-link path.
-    if (patch.unsubscribedAt) wheres.push(isNull(marketingProspects.unsubscribedAt));
-    const rows = await db
-      .update(marketingProspects)
-      .set({ ...patch, updatedAt: new Date() })
-      .where(and(...wheres))
-      .returning({ id: marketingProspects.id, brandId: marketingProspects.brandId });
+    );
+    const returning = { id: marketingProspects.id, brandId: marketingProspects.brandId };
+    const updatedAt = new Date();
+    const rows = await db.transaction(async (tx) => {
+      const unsubscribed = unsubscribedAt
+        ? await tx
+            .update(marketingProspects)
+            .set({ unsubscribedAt, updatedAt })
+            .where(and(live, isNull(marketingProspects.unsubscribedAt)))
+            .returning(returning)
+        : [];
+      const staged = lifecycleStage
+        ? await tx.update(marketingProspects).set({ lifecycleStage, updatedAt }).where(live).returning(returning)
+        : unsubscribed;
+      const newly = new Set(unsubscribed.map((r) => r.id));
+      return staged.map((r) => ({ ...r, newlyUnsubscribed: newly.has(r.id) }));
+    });
     if (rows.length > 0) invalidateBrandStatsCache(orgId);
     return rows;
   }

@@ -5,10 +5,12 @@
  * (server/marketing/scheduled-send.ts), then appends the unsubscribe
  * footer. So the body is rendered here as HTML, inside a sandboxed iframe:
  * no scripts run, nothing can reach this page, and the email's own styles
- * cannot leak into the app. The old preview showed the body as escaped
+ * cannot leak into the app. The frame is a page from our server, not srcDoc,
+ * so that the email's images load in production (see the route for why). The old preview showed the body as escaped
  * text inside a mock-up with a made-up greeting, button and signature.
  */
-import { useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { EMAIL_PREVIEW_FRAME_PATH } from "@shared/email-preview-frame";
 
 export interface SentEmailPreviewProps {
   fromName: string;
@@ -34,14 +36,36 @@ export function SentEmailPreview({ fromName, fromEmail, replyTo, subject, body, 
   const isEmpty = body.trim() === "";
   const isHtml = looksLikeHtml(body);
 
-  // On the frame itself, not in a mount effect: the frame only exists once
-  // there is a body, and it reloads on every edit of it.
-  const measure = (e: SyntheticEvent<HTMLIFrameElement>) => {
-    const doc = e.currentTarget.contentDocument;
-    if (!doc?.body) return;
-    const h = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [loads, setLoads] = useState(0);
+
+  const measure = useCallback(() => {
+    const root = frameRef.current?.contentDocument?.documentElement;
+    if (!root) return;
+    // The root box, not scrollHeight: that is never less than the frame's own
+    // height, so the preview could grow but never shrink again.
+    const h = Math.ceil(root.getBoundingClientRect().height);
     setHeight(Math.min(Math.max(h, MIN_HEIGHT), MAX_HEIGHT));
+  }, []);
+
+  // The frame exists only while there is a body, so listeners are added each
+  // time it loads rather than once on mount.
+  const onFrameLoad = () => {
+    const doc = frameRef.current?.contentDocument;
+    if (!doc) return;
+    // Images arrive after the text; `load` does not bubble, hence capture.
+    doc.addEventListener("load", measure, true);
+    // A link in a preview goes nowhere: following it would replace the email.
+    doc.addEventListener("click", (e) => e.preventDefault());
+    setLoads((n) => n + 1);
   };
+
+  useEffect(() => {
+    const doc = frameRef.current?.contentDocument;
+    if (!loads || !doc?.documentElement) return;
+    doc.documentElement.innerHTML = body;
+    measure();
+  }, [body, loads, measure]);
 
   return (
     <div
@@ -64,12 +88,13 @@ export function SentEmailPreview({ fromName, fromEmail, replyTo, subject, body, 
           <div className="px-4 py-10 text-center text-sm text-neutral-500">Write the email body to see it here.</div>
         ) : (
           <iframe
-            onLoad={measure}
+            ref={frameRef}
+            onLoad={onFrameLoad}
             title="Email preview"
-            // allow-same-origin only lets this page measure the frame's height;
+            // allow-same-origin only lets this page fill and measure the frame;
             // without allow-scripts nothing inside the email can run.
             sandbox="allow-same-origin"
-            srcDoc={body}
+            src={EMAIL_PREVIEW_FRAME_PATH}
             className="w-full block bg-white"
             style={{ height, border: 0 }}
             data-testid="frame-email-body"

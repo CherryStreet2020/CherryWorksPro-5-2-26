@@ -223,6 +223,18 @@ describe("bulkUpdateProspects", () => {
     expect(again).toHaveLength(0);
     expect((await storage.getProspect(p.id, ORG_A))?.unsubscribedAt?.toISOString()).toBe("2026-01-01T00:00:00.000Z");
   });
+
+  it("applies a stage sent with an unsubscribe to contacts already unsubscribed", async () => {
+    const old = await newProspect(ORG_A, brandA.id, `bu4-${RUN_TAG}@gmail.com`);
+    const fresh = await newProspect(ORG_A, brandA.id, `bu5-${RUN_TAG}@gmail.com`);
+    await storage.bulkUpdateProspects(ORG_A, [old.id], { unsubscribedAt: new Date("2026-01-01T00:00:00Z") });
+    const out = await storage.bulkUpdateProspects(ORG_A, [old.id, fresh.id], { lifecycleStage: "lost", unsubscribedAt: new Date() });
+    expect(new Map(out.map((r) => [r.id, r.newlyUnsubscribed]))).toEqual(new Map([[old.id, false], [fresh.id, true]]));
+    const [o, f] = await Promise.all([storage.getProspect(old.id, ORG_A), storage.getProspect(fresh.id, ORG_A)]);
+    expect([o?.lifecycleStage, f?.lifecycleStage]).toEqual(["lost", "lost"]);
+    expect(o?.unsubscribedAt?.toISOString()).toBe("2026-01-01T00:00:00.000Z");
+    expect(f?.unsubscribedAt).toBeTruthy();
+  });
 });
 
 describe("companies list", () => {

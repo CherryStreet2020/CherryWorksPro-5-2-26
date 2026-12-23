@@ -66,6 +66,10 @@ async function signIn(email: string, surface?: "help" | "portal"): Promise<{ coo
   return { cookie: await verify(link), link };
 }
 
+// Several sign-ins in a row, while every other test file is using the same
+// server: ~2 s alone, over 20 s at the start of a full run.
+const SETUP_TIMEOUT_MS = 90_000;
+
 describe("Help Center: approved domains, self-registration, Customer Admin, billing wall", () => {
   it("setup: client with an approved domain, an admin, a member and a billing contact", async () => {
     admin = await login("admin.test@cwpro.dev", "admin123");
@@ -100,7 +104,7 @@ describe("Help Center: approved domains, self-registration, Customer Admin, bill
     adminCaseId = (await k2.json()).id;
     const k3 = await api("POST", "/api/support/cases", admin, { clientId: otherClientId, subject: "Other company's problem" });
     otherClientCaseId = (await k3.json()).id;
-  });
+  }, SETUP_TIMEOUT_MS);
 
   it("refuses a shared mailbox domain and a domain another client already owns", async () => {
     const shared = await api("PATCH", `/api/clients/${otherClientId}`, admin, { portalEmailDomains: ["gmail.com"] });
@@ -502,7 +506,7 @@ describe("Help Center request form v2: intake, files, watchers, on-behalf-of, BL
     // The org's inbound address (used by the mail tests below).
     const s = await api("PATCH", "/api/support/settings", admin, { supportInboundAddress: "support@cwpro.dev" });
     expect(s.ok, await s.clone().text()).toBe(true);
-  });
+  }, SETUP_TIMEOUT_MS);
 
   it("JSON create with intake round-trips to the customer detail and the firm detail", async () => {
     const intake = { affectedArea: "Costing report", references: "PO-4471, WO-88", impact: "TEAM", stepsToReproduce: "Open Reports → Costing → run for August", expected: "Totals match the GL", startedAt: "2026-09-01", neededBy: "2026-09-15", environment: "Production" };

@@ -154,19 +154,17 @@ export function registerContactRoutes(app: Express): void {
           lifecycleStage: patch.lifecycleStage,
           unsubscribedAt: patch.unsubscribedAt ? new Date() : undefined,
         });
-        if (patch.unsubscribedAt) {
-          for (const p of updated) {
-            await storage
-              .createActivity({
-                orgId,
-                brandId: p.brandId,
-                prospectId: p.id,
-                type: "unsubscribed",
-                actorId: req.session.userId ?? null,
-                payload: { source: "bulk_action" },
-              } as any)
-              .catch((err: unknown) => console.error("[marketing] bulk unsubscribe activity failed:", err));
-          }
+        for (const p of updated.filter((r) => r.newlyUnsubscribed)) {
+          await storage
+            .createActivity({
+              orgId,
+              brandId: p.brandId,
+              prospectId: p.id,
+              type: "unsubscribed",
+              actorId: req.session.userId ?? null,
+              payload: { source: "bulk_action" },
+            } as any)
+            .catch((err: unknown) => console.error("[marketing] bulk unsubscribe activity failed:", err));
         }
         return res.json({ updated: updated.length, skipped: ids.length - updated.length });
       } catch (err) {
