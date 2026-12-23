@@ -61,7 +61,7 @@ type TagWithCounts = ContactTag & { contactCount: number; lastUsedAt: string | n
 type SegmentWithCount = ContactSegment & { contactCount: number };
 
 function fullName(c: ContactWithTags): string {
-  return `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || "(unnamed)";
+  return `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.email || "(unnamed)";
 }
 
 export default function ContactsListPage() {

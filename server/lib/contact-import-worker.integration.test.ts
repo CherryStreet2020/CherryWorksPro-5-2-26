@@ -228,6 +228,48 @@ describe("Sprint 2o.0 5b1d — contact-import worker writes to marketing_prospec
     expect(imp.successCount).toBe(1);
   });
 
+  it("update path: blank cells and missing columns leave saved values alone", async () => {
+    const importId = await enqueue();
+    const email = `blank-${RUN}@s2o5b1d.test`;
+    await db.insert(marketingProspects).values({
+      orgId: ORG_ID, brandId: BRAND_ID, email, firstName: "Kept", lastName: "Name", title: "Buyer",
+      notes: "Called in May", lifecycleStage: "opportunity", leadSource: "trade-show",
+    });
+    await runContactImportJob({
+      importId, orgId: ORG_ID, brandId: BRAND_ID, dedupeStrategy: "update",
+      rows: [{ first: "", title: "Owner", email, company: "Blank Cells Inc" }],
+      mapping: { first: "firstName", title: "title", email: "email", company: "companyName" },
+    });
+    const [row] = await db.select().from(marketingProspects)
+      .where(and(eq(marketingProspects.orgId, ORG_ID), eq(marketingProspects.email, email)));
+    expect(row).toMatchObject({
+      firstName: "Kept", lastName: "Name", title: "Owner", notes: "Called in May",
+      lifecycleStage: "opportunity", leadSource: "trade-show",
+    });
+    expect(row.companyId).toBeTruthy();
+  });
+
+  it.each(["skip", "update"] as const)("a deleted contact comes back as the file has it, still unsubscribed (%s)", async (dedupeStrategy) => {
+    const importId = await enqueue();
+    const email = `deleted-${dedupeStrategy}-${RUN}@s2o5b1d.test`;
+    const unsubscribedAt = new Date("2026-01-02T00:00:00Z");
+    const [old] = await db.insert(marketingProspects).values({
+      orgId: ORG_ID, brandId: BRAND_ID, email, firstName: "Old", lastName: "Placeholder",
+      deletedAt: new Date(), unsubscribedAt,
+    }).returning();
+    await runContactImportJob({
+      importId, orgId: ORG_ID, brandId: BRAND_ID, dedupeStrategy,
+      rows: [{ first: "New", email }], mapping: { first: "firstName", email: "email" },
+    });
+    const rows = await db.select().from(marketingProspects)
+      .where(and(eq(marketingProspects.orgId, ORG_ID), eq(marketingProspects.email, email)));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: old.id, firstName: "New", lastName: null, deletedAt: null, unsubscribedAt });
+    expect(rows[0].companyId).toBeTruthy();
+    const [imp] = await db.select().from(contactImports).where(eq(contactImports.id, importId));
+    expect(imp).toMatchObject({ successCount: 1, updatedCount: 0, errorCount: 0 });
+  });
+
   it("dedupe path with strategy=skip: existing prospect is skipped", async () => {
     const importId = await enqueue();
     const email = `skip-${RUN}@s2o5b1d.test`;

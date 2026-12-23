@@ -745,7 +745,10 @@ export async function registerRoutes(
 
   registerStripeWebhook(app);
 
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: Error & { type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+    if (err.type === "entity.too.large") {
+      return res.status(413).json({ message: "That is too large to upload. Split it into smaller files." });
+    }
     console.error("[500]", err.message, isProduction ? "" : err.stack);
     res.status(500).json({
       message: "Internal server error",

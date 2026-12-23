@@ -51,8 +51,8 @@ const importRowSchema = insertClientContactSchema
     source: true,
   })
   .extend({
-    firstName: z.string().min(1, "firstName is required"),
-    lastName: z.string().min(1, "lastName is required"),
+    firstName: z.string().optional().nullable(),
+    lastName: z.string().optional().nullable(),
     email: z
       .string()
       .email("invalid email")
@@ -60,6 +60,10 @@ const importRowSchema = insertClientContactSchema
       .nullable(),
     linkedinUrl: z.string().url("invalid URL").optional().nullable(),
     twitterUrl: z.string().url("invalid URL").optional().nullable(),
+  })
+  // Marketing lists often have addresses without names, so either will do.
+  .refine((r) => !!(r.email || r.firstName || r.lastName), {
+    message: "needs an email or a name",
   });
 
 export type ValidatedImportRow = z.infer<typeof importRowSchema>;
@@ -138,7 +142,7 @@ export function planContactImport(
 
     if (!parsed.success) {
       const msg = parsed.error.errors
-        .map((e) => `${e.path.join(".") || "row"}: ${e.message}`)
+        .map((e) => (e.path.length ? `${e.path.join(".")}: ${e.message}` : e.message))
         .join("; ");
       plans.push({ action: "error", rowIndex, message: msg, row });
       errors++;

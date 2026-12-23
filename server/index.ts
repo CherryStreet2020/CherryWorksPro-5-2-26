@@ -10,6 +10,7 @@ process.on('unhandledRejection', (reason) => {
 import express, { type Request, Response, NextFunction } from "express";
 import helmet from "helmet";
 import { registerRoutes } from "./routes";
+import { CONTACT_IMPORT_PATH } from "./routes/marketing-contact-import-routes";
 import { serveStatic } from "./static";
 import { registerSeoRoutes } from "./seo-meta";
 import compression from "compression";
@@ -75,14 +76,13 @@ if (process.env.NODE_ENV === 'production') {
 // assets from the build is the follow-up in the bundle-diet step.
 app.use(compression({ threshold: 1024 }));
 
-app.use(
-  express.json({
-    limit: '1mb',
-    verify: (req, _res, buf) => {
-      req.rawBody = buf;
-    },
-  }),
-);
+const jsonBody = express.json({
+  limit: '1mb',
+  verify: (req, _res, buf) => {
+    req.rawBody = buf;
+  },
+});
+app.use((req, res, next) => (req.path === CONTACT_IMPORT_PATH ? next() : jsonBody(req, res, next)));
 
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 

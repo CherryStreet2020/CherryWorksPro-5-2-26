@@ -10,10 +10,10 @@
 process.env.MARKETING_OS_ENABLED = "true";
 
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
-import { inArray } from "drizzle-orm";
+import { count, inArray } from "drizzle-orm";
 import { storage } from "./storage";
 import { db, pool } from "./db";
-import { brands, marketingCompanies, marketingProspects, contactTags } from "@shared/schema";
+import { brands, marketingCompanies, marketingProspects, contactTagAssignments, contactTags } from "@shared/schema";
 import { planCompanyLink, linkProspectToCompany } from "./marketing/company-link";
 import { isFreeMailDomain } from "./lib/domains";
 import { ensureFixtureOrgs } from "../tests/helpers/fixture-orgs";
@@ -86,7 +86,7 @@ describe("planCompanyLink", () => {
   });
 
   it("treats internet-provider mailboxes as free-mail", () => {
-    for (const d of ["sbcglobal.net", "att.net", "comcast.net", "northstate.net", "rr.com"]) {
+    for (const d of ["sbcglobal.net", "att.net", "comcast.net", "northstate.net", "rr.com", "citlink.net", "knology.net", "email.com"]) {
       expect(isFreeMailDomain(d)).toBe(true);
     }
     expect(isFreeMailDomain("millermetal.com")).toBe(false);
@@ -123,6 +123,31 @@ describe("createProspect links a company", () => {
     const co = await storage.getMarketingCompany(p1.companyId!, ORG_A);
     expect(co?.domain).toBeNull();
   });
+
+  it("renames a company still called by its domain once a contact brings the name", async () => {
+    const d = dom("latename");
+    const first = await newProspect(ORG_A, brandA.id, `a@${d}`);
+    expect((await storage.getMarketingCompany(first.companyId!, ORG_A))?.name).toBe(d);
+    await newProspect(ORG_A, brandA.id, `b@${d}`, {}, { companyName: "Late Name Inc" });
+    expect((await storage.getMarketingCompany(first.companyId!, ORG_A))?.name).toBe("Late Name Inc");
+    await newProspect(ORG_A, brandA.id, `c@${d}`, {}, { companyName: "Another Name" });
+    expect((await storage.getMarketingCompany(first.companyId!, ORG_A))?.name).toBe("Late Name Inc");
+  });
+
+  it("tags more contacts at once than one insert statement can hold", async () => {
+    const people = await db.insert(marketingProspects).values(Array.from({ length: 700 }, (_, i) => ({
+      orgId: ORG_A, brandId: brandA.id, email: `bulk${i}@${dom("bulktag")}`,
+    }))).returning({ id: marketingProspects.id });
+    const tags = await db.insert(contactTags).values(Array.from({ length: 50 }, (_, i) => ({
+      orgId: ORG_A, brandId: brandA.id, name: `Bulk ${i} ${RUN_TAG}`,
+    }))).returning({ id: contactTags.id });
+    const tagged = await storage.addTagsToContacts(ORG_A, brandA.id, people.map((p) => p.id), tags.map((t) => t.id));
+    expect(tagged).toBe(700);
+    const [{ n }] = await db.select({ n: count() }).from(contactTagAssignments)
+      .where(inArray(contactTagAssignments.tagId, tags.map((t) => t.id)));
+    await db.delete(marketingProspects).where(inArray(marketingProspects.id, people.map((p) => p.id)));
+    expect(n).toBe(35_000);
+  }, 30_000);
 
   it("creates one company when imports race on the same name", async () => {
     const name = `Raced ${RUN_TAG}`;

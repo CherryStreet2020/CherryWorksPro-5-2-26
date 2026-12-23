@@ -37,9 +37,9 @@ import type { ContactImportPreset } from "@shared/schema";
 
 // Only fields a marketing contact can store. (Role, Twitter URL and Lead
 // Status used to be offered here but were thrown away on import.)
-const ALLOWED_COLUMNS: { value: string; label: string; required?: boolean }[] = [
-  { value: "firstName",     label: "First Name",   required: true },
-  { value: "lastName",      label: "Last Name",    required: true },
+const ALLOWED_COLUMNS: { value: string; label: string }[] = [
+  { value: "firstName",     label: "First Name" },
+  { value: "lastName",      label: "Last Name" },
   { value: "email",         label: "Email" },
   { value: "phone",         label: "Phone" },
   { value: "title",         label: "Job Title" },
@@ -102,6 +102,15 @@ type RecentImportSummary = {
 };
 
 const ASYNC_IMPORT_MAX_ROWS = 50_000;
+
+/** Only the mapped columns, so a wide export doesn't upload what it won't use. */
+function mappedRows(
+  rows: Record<string, unknown>[],
+  mapping: Record<string, string>,
+): Record<string, unknown>[] {
+  const headers = Object.keys(mapping);
+  return rows.map((row) => Object.fromEntries(headers.map((h) => [h, row[h] ?? null])));
+}
 
 function normalizeHeader(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -413,9 +422,10 @@ export default function ContactsImportPage() {
     [cleanedMapping],
   );
 
+  const hasEmail = mappedTargets.has("email");
   const hasFirstName = mappedTargets.has("firstName");
   const hasLastName = mappedTargets.has("lastName");
-  const mappingIsValid = hasFirstName && hasLastName;
+  const mappingIsValid = hasEmail || hasFirstName || hasLastName;
 
   const duplicateTargetCount = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -431,7 +441,7 @@ export default function ContactsImportPage() {
       const res = await apiRequest("POST", "/api/marketing/contacts/import", {
         brandId,
         fileName: parsed.fileName,
-        rows: parsed.rows,
+        rows: mappedRows(parsed.rows, cleanedMapping),
         mapping: cleanedMapping,
         dedupeStrategy,
         tagIds,
@@ -616,8 +626,6 @@ export default function ContactsImportPage() {
           setMapping={setMapping}
           mappingIsValid={mappingIsValid}
           duplicateTargetCount={duplicateTargetCount}
-          hasFirstName={hasFirstName}
-          hasLastName={hasLastName}
           presets={presetsQuery.data ?? []}
           presetsLoading={presetsQuery.isLoading}
           onApplyPreset={applyPreset}
@@ -768,7 +776,7 @@ function UploadStep({
 // ───────────────────────── Step 2: Map ─────────────────────────────────
 function MapStep({
   parsed, mapping, setMapping, mappingIsValid, duplicateTargetCount,
-  hasFirstName, hasLastName, presets, presetsLoading, onApplyPreset,
+  presets, presetsLoading, onApplyPreset,
   onDeletePreset, deletingPresetId, onBack, onNext,
 }: {
   parsed: ParsedCsv;
@@ -776,8 +784,6 @@ function MapStep({
   setMapping: (m: Record<string, string>) => void;
   mappingIsValid: boolean;
   duplicateTargetCount: number;
-  hasFirstName: boolean;
-  hasLastName: boolean;
   presets: ContactImportPreset[];
   presetsLoading: boolean;
   onApplyPreset: (preset: ContactImportPreset) => void;
@@ -794,7 +800,7 @@ function MapStep({
         <CardTitle>Map CSV columns</CardTitle>
         <CardDescription>
           {parsed.fileName} · {parsed.rows.length.toLocaleString()} rows ·
-          {" "}{parsed.headers.length} columns. First Name and Last Name are required.
+          {" "}{parsed.headers.length} columns. Each row needs an email or a name.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -911,7 +917,7 @@ function MapStep({
                       <SelectItem value={SKIP_VALUE}>— Skip this column —</SelectItem>
                       {ALLOWED_COLUMNS.map((c) => (
                         <SelectItem key={c.value} value={c.value}>
-                          {c.label}{c.required ? " *" : ""}
+                          {c.label}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -925,11 +931,7 @@ function MapStep({
         {!mappingIsValid && (
           <div className="flex items-start gap-2 p-3 rounded-md bg-destructive/10 text-destructive text-sm" data-testid="warning-required-fields">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-            <div>
-              Required column{(!hasFirstName && !hasLastName) ? "s" : ""} not mapped:
-              {!hasFirstName && " First Name"}{(!hasFirstName && !hasLastName) ? "," : ""}
-              {!hasLastName && " Last Name"}.
-            </div>
+            <div>Match a column to Email, First Name or Last Name to continue.</div>
           </div>
         )}
 
@@ -995,7 +997,7 @@ function ReviewStep({
         const res = await apiRequest("POST", "/api/marketing/contacts/import", {
           brandId,
           fileName: parsed.fileName,
-          rows: parsed.rows,
+          rows: mappedRows(parsed.rows, cleanedMapping),
           mapping: cleanedMapping,
           dedupeStrategy,
           tagIds,
@@ -1117,7 +1119,7 @@ function ReviewStep({
               <RadioGroupItem value="update" id="dedupe-update" data-testid="radio-dedupe-update" />
               <div>
                 <Label htmlFor="dedupe-update" className="cursor-pointer">Update existing</Label>
-                <p className="text-xs text-muted-foreground">Overwrite mapped fields on the existing contact.</p>
+                <p className="text-xs text-muted-foreground">Update the existing contact with what the file has. Blank cells change nothing.</p>
               </div>
             </div>
           </RadioGroup>
