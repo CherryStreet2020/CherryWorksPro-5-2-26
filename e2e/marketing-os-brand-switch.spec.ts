@@ -44,7 +44,7 @@ async function uiLogin(page: Page) {
   await page.fill('[data-testid="input-email"]', ADMIN_EMAIL);
   await page.fill('[data-testid="input-password"]', ADMIN_PASS);
   await page.click('[data-testid="button-login"]');
-  await page.waitForLoadState("networkidle", { timeout: 15000 });
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 }
 
 const RUN = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;

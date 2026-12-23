@@ -61,7 +61,7 @@ test.describe("Sprint 2i — entitlement OFF smoke (cwpro-dev-pso)", () => {
     await page.fill('[data-testid="input-email"]', PSO_EMAIL);
     await page.fill('[data-testid="input-password"]', PSO_PASS);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 15000 });
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     // Sidebar Marketing group MUST NOT be rendered.
     await expect(page.locator('[data-testid="link-section-marketing"]')).toHaveCount(0);

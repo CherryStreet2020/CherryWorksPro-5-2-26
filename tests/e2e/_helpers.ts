@@ -169,7 +169,7 @@ export async function loginPageAsIso(page: Page, iso: Iso): Promise<void> {
   await page.fill('[data-testid="input-email"]', iso.email);
   await page.fill('[data-testid="input-password"]', iso.password);
   await page.click('[data-testid="button-login"]');
-  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => undefined);
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
   // Iso admins belong to a single org so the workspace picker should
   // never appear, but click through it defensively.
   const orgPick = page.locator('[data-testid^="button-org-pick-"]').first();

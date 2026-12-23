@@ -37,7 +37,8 @@ Each skip prints its reason. These need something a local set-up usually lacks:
 
 | Needs | Variable |
 | --- | --- |
-| Stripe, for sign-up, checkout and webhooks | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` |
+| Stripe webhooks | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`; made-up values will do |
+| Stripe, for sign-up | a real Stripe **test** key in `STRIPE_SECRET_KEY` |
 | Object storage, for uploaded logos | `PUBLIC_OBJECT_SEARCH_PATHS` |
 | Real rate limits (`NODE_ENV=test` raises them) | run the app without `NODE_ENV=test` |
 
@@ -49,3 +50,7 @@ Each skip prints its reason. These need something a local set-up usually lacks:
   later test.
 - Never hard-code a date. Use `dayFromNow()` from `tests/e2e/_helpers.ts`.
 - Start `waitForResponse` before the `goto` or click that causes it.
+- After signing in, wait for the address to leave `/login`. Going to another
+  page sooner cancels the sign-in. "Network idle" is not enough.
+- If a test shows a bug in the app, keep the check and mark it `test.fixme`
+  with the bug as the reason.

@@ -52,7 +52,7 @@ test.describe("Sprint 2i — entitlement ON smoke (cwpro-dev-qa)", () => {
     await page.fill('[data-testid="input-email"]', QA_EMAIL);
     await page.fill('[data-testid="input-password"]', QA_PASS);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 15000 });
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     // Marketing sidebar group is present (label "Marketing"
     // → testid "link-section-marketing" or the toggle button when no hubUrl).

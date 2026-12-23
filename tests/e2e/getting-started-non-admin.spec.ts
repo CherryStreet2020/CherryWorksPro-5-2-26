@@ -18,7 +18,7 @@ async function loginViaForm(page: Page, email: string, password: string): Promis
   await page.fill('[data-testid="input-email"]', email);
   await page.fill('[data-testid="input-password"]', password);
   await page.click('[data-testid="button-login"]');
-  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => undefined);
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
   // Defensive org-picker click — seeded users are single-org.
   const orgPick = page.locator('[data-testid^="button-org-pick-"]').first();
   try {

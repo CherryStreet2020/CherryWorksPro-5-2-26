@@ -155,7 +155,7 @@ test.describe("Marketing OS — companies smoke", () => {
     await page.fill('[data-testid="input-email"]', ADMIN_EMAIL);
     await page.fill('[data-testid="input-password"]', ADMIN_PASS);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 15000 });
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     // List page
     await page.goto("/marketing/companies");

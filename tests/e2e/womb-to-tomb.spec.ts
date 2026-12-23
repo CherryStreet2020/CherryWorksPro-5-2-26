@@ -74,7 +74,7 @@ async function adminLoginPage(page: Page) {
   await page.fill('[data-testid="input-email"]', iso.email);
   await page.fill('[data-testid="input-password"]', iso.password);
   await page.click('[data-testid="button-login"]');
-  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => undefined);
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
   await expect(page.locator("text=Dashboard").first()).toBeVisible({ timeout: 15000 });
 }
 
@@ -110,19 +110,11 @@ test.describe("Phase 1: Login + Dashboard", () => {
     });
   });
 
-  test("1.4 Quick actions work", async ({ page }) => {
-    // Dashboard refactor: button-quick-log-time only renders on the
-    // team-member dashboard variant, not the admin dashboard. Re-author
-    // against an admin-visible quick action in a follow-up; not a #460
-    // regression.
-    test.fixme(true, "Quick-action testid moved to team-member dashboard");
+  test("1.4 Sidebar opens time tracking", async ({ page }) => {
     await adminLoginPage(page);
-    const btn = page.locator('[data-testid="button-quick-log-time"]');
-    await btn.scrollIntoViewIfNeeded().catch(() => undefined);
-    await btn.click();
-    await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => undefined);
-    await expect(page).toHaveURL(/.*time/);
-    await page.goBack();
+    await page.getByTestId("link-time-tracking").click();
+    await expect(page).toHaveURL(/\/time$/);
+    await expect(page.getByTestId("text-time-title")).toBeVisible();
   });
 });
 
@@ -286,14 +278,9 @@ test.describe("Phase 4: Time Tracking", () => {
   });
 
   test("4.4 Time tracking page shows entries", async ({ page }) => {
-    // /time-tracking page now renders entries by week/day group; the
-    // raw notes string isn't surfaced at the top level. Re-author the
-    // visibility assertion against a stable testid in a follow-up.
-    test.fixme(true, "Time-tracking page markup changed — needs stable testid");
     await adminLoginPage(page);
-    await page.goto("/time-tracking");
-    await page.waitForTimeout(1000);
-    await expect(page.locator("text=E2E test")).toBeVisible({ timeout: 5000 });
+    await page.goto("/time");
+    await expect(page.getByText("E2E test: 3 hours of consulting work").first()).toBeVisible();
   });
 });
 
@@ -467,15 +454,12 @@ test.describe("Phase 6: Invoice Lifecycle", () => {
     expect(after.status).toBe("PAID");
   });
 
-  test("6.8 Invoices page — status tabs + overdue tab exist", async ({ page }) => {
+  test("6.8 Invoices page — a tab for every status", async ({ page }) => {
     await adminLoginPage(page);
     await page.goto("/invoices");
-    await page.waitForTimeout(1000);
-    test.fixme(true, "Invoices status tabs renamed/reorganized — re-author with tab testids");
-    await expect(page.locator("text=Overdue")).toBeVisible({ timeout: 5000 });
-    await expect(page.locator("text=Draft")).toBeVisible();
-    await expect(page.locator("text=Sent")).toBeVisible();
-    await expect(page.locator("text=Paid")).toBeVisible();
+    for (const tab of ["All", "Draft", "Sent", "Overdue", "Partial", "Paid", "Void"]) {
+      await expect(page.getByRole("button", { name: new RegExp(`^${tab}\\b`) }).first()).toBeVisible();
+    }
   });
 });
 
@@ -484,16 +468,11 @@ test.describe("Phase 6: Invoice Lifecycle", () => {
 // ═══════════════════════════════════════════
 test.describe("Phase 7: Payments", () => {
   test("7.1 Payments page loads with data", async ({ page }) => {
-    // Payment method labels are now rendered as friendly strings
-    // ("Check"/"Wire Transfer"), not the uppercase enum value. Re-author
-    // assertion in a follow-up; not a #460 regression.
-    test.fixme(true, "Payment method labels humanized — update text assertion");
     await adminLoginPage(page);
     await page.goto("/payments");
-    await page.waitForTimeout(1000);
-    await expect(
-      page.locator("text=CHECK").or(page.locator("text=WIRE")),
-    ).toBeVisible({ timeout: 5000 });
+    const rows = page.locator('tr[data-testid^="row-payment-"]');
+    await expect(rows.filter({ hasText: "Check" }).first()).toBeVisible();
+    await expect(rows.filter({ hasText: "Wire" }).first()).toBeVisible();
   });
 });
 
@@ -545,13 +524,15 @@ test.describe("Phase 9: Reports", () => {
     });
   });
 
-  test("9.2 All report tabs accessible", async ({ page }) => {
-    // Reports page TabsList wraps/scrolls; some tabs may be off-screen
-    // and not click-targetable without scroll. Re-author via test ids
-    // in a follow-up; not a #460 regression.
-    test.fixme(true, "Reports TabsTrigger needs data-testids or scroll-into-view helpers");
+  test("9.2 All financial report tabs open", async ({ page }) => {
     await adminLoginPage(page);
     await page.goto("/reports");
+    await expect(page.getByTestId("text-reports-title")).toBeVisible();
+    for (const name of ["Cash Flow", "Client Revenue", "Collections", "Revenue"]) {
+      const tab = page.getByRole("tab", { name, exact: true });
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+    }
   });
 
   test("9.3 Profitability API works", async () => {
@@ -588,12 +569,12 @@ test.describe("Phase 10: Team", () => {
 // ═══════════════════════════════════════════
 test.describe("Phase 11: Settings", () => {
   test("11.1 Settings page loads", async ({ page }) => {
-    // Settings page restructured into nested tabs; "Organization"
-    // copy and the header testid are no longer top-level. Re-author
-    // assertion in a follow-up; not a #460 regression.
-    test.fixme(true, "Settings page restructure — re-author against new section testid");
     await adminLoginPage(page);
     await page.goto("/settings");
+    await expect(page.getByTestId("text-page-title")).toHaveText("Organization Settings");
+    for (const tab of ["organization", "billing-invoicing", "services-categories", "accounting-email", "subscription"]) {
+      await expect(page.getByTestId(`tab-${tab}`)).toBeVisible();
+    }
   });
 });
 

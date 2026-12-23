@@ -89,7 +89,7 @@ test.describe("Marketing OS — brands smoke", () => {
     await page.fill('[data-testid="input-email"]', ADMIN_EMAIL);
     await page.fill('[data-testid="input-password"]', ADMIN_PASS);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 15000 });
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     // 5: /settings/brands renders the Brands h1 — WOUTER ROUTE ORDER PROOF.
     // If the route is registered AFTER /settings, Wouter will match /settings

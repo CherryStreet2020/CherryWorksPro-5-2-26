@@ -238,6 +238,10 @@ export async function setOrgStripeCustomer(
   );
 }
 
+export async function setOrgStripeSubscription(orgId: string, subscriptionId: string): Promise<void> {
+  await revPool().query(`UPDATE orgs SET stripe_subscription_id = $1 WHERE id = $2`, [subscriptionId, orgId]);
+}
+
 export interface OrgBilling {
   planTier: string | null;
   subscriptionStatus: string | null;
