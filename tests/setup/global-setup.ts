@@ -18,6 +18,7 @@
  * The dev workflow on port 5000 continues to run independently.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createWriteStream } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const TEST_PORT = 5100;
@@ -149,6 +150,17 @@ export async function setup(): Promise<void> {
     shell: IS_WINDOWS,
     windowsHide: true,
   });
+
+  // Read stdout even though nothing here needs it: the server logs every
+  // request, and once an unread pipe fills up its next write blocks and every
+  // later request hangs. TEST_SERVER_LOG=<file> keeps the output to look at.
+  const logFile = process.env.TEST_SERVER_LOG ? createWriteStream(process.env.TEST_SERVER_LOG) : null;
+  if (logFile) {
+    child.stdout?.pipe(logFile);
+    child.stderr?.pipe(logFile);
+  } else {
+    child.stdout?.resume();
+  }
 
   // Surface fatal errors during boot
   child.stderr?.on("data", (buf: Buffer) => {

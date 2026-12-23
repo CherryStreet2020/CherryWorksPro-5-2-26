@@ -124,6 +124,14 @@ describe("createProspect links a company", () => {
     expect(co?.domain).toBeNull();
   });
 
+  it("creates one company when imports race on the same name", async () => {
+    const name = `Raced ${RUN_TAG}`;
+    const ps = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+      newProspect(ORG_A, brandA.id, `race${i}-${RUN_TAG}@gmail.com`, {}, { companyName: i % 2 ? name : name.toUpperCase() })));
+    expect(ps[0].companyId).toBeTruthy();
+    expect(new Set(ps.map((p) => p.companyId)).size).toBe(1);
+  });
+
   it("leaves free-mail contacts with no company name unlinked", async () => {
     const p = await newProspect(ORG_A, brandA.id, `solo-${RUN_TAG}@yahoo.com`);
     expect(p.companyId).toBeNull();

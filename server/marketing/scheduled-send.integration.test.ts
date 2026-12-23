@@ -1135,8 +1135,8 @@ describe("processScheduledCampaigns — open / click tracking", () => {
 
   it("sends untracked when the body cannot be parsed or tracking throws", async () => {
     const tracking = await import("./tracking");
-    // parse5 overflows its stack on this (50k chars, inside the body limit).
-    const deep = "<template>".repeat(4999);
+    // parse5 overflows its stack on this, even once warmed up by other tests.
+    const deep = "<template>".repeat(40_000);
     const injectedMark = `inject-${randomUUID()}`;
     const injected = `<p data-mark="${injectedMark}"><a href="https://example.com/i">i</a></p>`;
 
@@ -1372,8 +1372,8 @@ describe("processScheduledSequenceEnrollments — open / click tracking", () => 
   });
 
   it("sends untracked when the step body cannot be parsed", async () => {
-    // parse5 overflows its stack on this (50k chars, inside the body limit).
-    const deep = "<template>".repeat(4999);
+    // parse5 overflows its stack on this, even once warmed up by other tests.
+    const deep = "<template>".repeat(40_000);
     const seqId = await makeSequence();
     await makeStep({ sequenceId: seqId, stepOrder: 0, delayDays: 0, body: deep });
     const prospect = await seqContact();

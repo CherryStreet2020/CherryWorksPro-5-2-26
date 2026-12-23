@@ -114,27 +114,36 @@ export async function findOrCreateMarketingCompanyByDomain(
   return winner;
 }
 
-/** The org's live company with this name (case-insensitive), created when missing. */
+/**
+ * The org's live company with this name (case-insensitive), created when
+ * missing. No unique index covers names, so concurrent imports take a lock on
+ * this org + name: the second one waits, then finds the first one's company.
+ */
 export async function findOrCreateMarketingCompanyByName(
   orgId: string,
   brandId: string | null,
   name: string,
 ): Promise<MarketingCompany> {
   const clean = name.trim();
-  const [existing] = await db
-    .select()
-    .from(marketingCompanies)
-    .where(and(
-      eq(marketingCompanies.orgId, orgId),
-      sql`lower(${marketingCompanies.name}) = lower(${clean})`,
-      isNull(marketingCompanies.deletedAt),
-    ))
-    .orderBy(asc(marketingCompanies.createdAt))
-    .limit(1);
-  if (existing) return existing;
-  const [created] = await db
-    .insert(marketingCompanies)
-    .values({ orgId, brandId, name: clean })
-    .returning();
-  return created;
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext('marketing_company_name:' || ${orgId}::text || ':' || lower(${clean}::text)))`,
+    );
+    const [existing] = await tx
+      .select()
+      .from(marketingCompanies)
+      .where(and(
+        eq(marketingCompanies.orgId, orgId),
+        sql`lower(${marketingCompanies.name}) = lower(${clean})`,
+        isNull(marketingCompanies.deletedAt),
+      ))
+      .orderBy(asc(marketingCompanies.createdAt))
+      .limit(1);
+    if (existing) return existing;
+    const [created] = await tx
+      .insert(marketingCompanies)
+      .values({ orgId, brandId, name: clean })
+      .returning();
+    return created;
+  });
 }

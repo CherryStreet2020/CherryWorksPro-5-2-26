@@ -15,7 +15,7 @@
  *
  * Route MUST register BEFORE /marketing/contacts in App.tsx.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -53,6 +53,7 @@ import {
   PROSPECT_LIFECYCLE_STAGES,
   isProspectLifecycleStage,
 } from "@/lib/marketing-lifecycle";
+import { editedFields } from "@/lib/form-refresh";
 import { activityDetails } from "@/lib/marketing-activity-details";
 import { ACTIVITY_TYPE_LABELS } from "@/lib/marketing-activity-types";
 
@@ -226,7 +227,7 @@ export default function ContactDetailPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Left: editable form */}
-        <ContactEditForm contact={contact} />
+        <ContactEditForm key={contact.id} contact={contact} />
 
         {/* Right: day-grouped activity timeline */}
         <Card className="border-0 md:col-span-2" style={{ background: "var(--lux-surface)", boxShadow: "var(--lux-card-shadow)" }}>
@@ -277,9 +278,16 @@ function ContactEditForm({ contact }: { contact: ContactWithTags }) {
 
   const form = useForm<ContactFormValues>({ defaultValues: defaults });
 
-  // Re-sync defaults when the contact data updates (e.g. after Log activity
-  // appends a stage change).
-  useEffect(() => { form.reset(defaults); }, [defaults]);
+  // The contact refetches while this form is open (a tag change, a logged
+  // activity). Take the fresh values, but keep any field with unsaved edits.
+  const baseline = useRef(defaults);
+  useEffect(() => {
+    const current = form.getValues();
+    const edited = editedFields(baseline.current, current);
+    baseline.current = defaults;
+    form.reset(defaults);
+    for (const k of edited) form.setValue(k, current[k], { shouldDirty: true });
+  }, [defaults]);
 
   const onSubmit = async (values: ContactFormValues) => {
     setBusy(true);
@@ -292,6 +300,8 @@ function ContactEditForm({ contact }: { contact: ContactWithTags }) {
         patch[k] = typeof v === "string" && v.trim() === "" ? null : v;
       });
       await apiRequest("PATCH", `/api/marketing/contacts/${contact.id}`, patch);
+      // Saved: these are no longer edits, so the refetch below may replace them.
+      baseline.current = { ...values };
       await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
       await queryClient.invalidateQueries({ queryKey: ["/api/marketing/companies"] });
       toast({ title: "Contact updated" });

@@ -35,7 +35,7 @@
 #
 # Exit codes: 0 = review completed (READ THE FINDINGS — 0 does not mean "clean")
 #             1 = codex binary not found
-#             2 = codex run failed
+#             2 = codex run failed, or it could not run any command (nothing reviewed)
 #             3 = refused: --uncommitted with untracked files present
 #             4 = bad arguments (--commit / --base / --plan missing their value)
 #             5 = plan review verdict REVISE      6 = plan review verdict BLOCKED
@@ -100,10 +100,23 @@ fi
 # `-c mcp_servers={}` does NOT disable them (verified: `codex mcp list` still
 # lists them). A review runs from a private CODEX_HOME holding only the auth
 # file and a minimal config: no MCP servers, no personal AGENTS.md.
-ISO_HOME="$(mktemp -d "${TMPDIR:-/tmp}/redteam-codex-home.XXXXXX")"
+ISO_PARENT="${TMPDIR:-/tmp}"
+# Windows: Codex refuses to create its helper binaries when CODEX_HOME sits
+# under the system temp directory, so keep the throwaway home in $HOME.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ISO_PARENT="$HOME/.redteam-codex-tmp"; mkdir -p "$ISO_PARENT" ;;
+esac
+ISO_HOME="$(mktemp -d "$ISO_PARENT/redteam-codex-home.XXXXXX")"
 trap 'rm -rf "$ISO_HOME"' EXIT
 [ -f "$HOME/.codex/auth.json" ] && ln -s "$HOME/.codex/auth.json" "$ISO_HOME/auth.json"
 printf 'model = "%s"\nmodel_reasoning_effort = "%s"\n' "$MODEL" "$EFFORT" > "$ISO_HOME/config.toml"
+# Windows: without a [windows] sandbox, Codex has nothing to run commands in
+# and rejects every one ("blocked by policy"), so the review never sees the
+# diff. "unelevated" works as is; "elevated" needs a one-time admin setup per
+# CODEX_HOME, which this throwaway home never has.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) printf '\n[windows]\nsandbox = "%s"\n' "${REDTEAM_CODEX_WINDOWS_SANDBOX:-unelevated}" >> "$ISO_HOME/config.toml" ;;
+esac
 export CODEX_HOME="$ISO_HOME"
 
 # --- resolve the codex binary --------------------------------------------------
@@ -261,6 +274,14 @@ set -e
 if [ $rc -ne 0 ]; then
   echo "redteam-codex: codex exited $rc — see $OUT" >&2
   tail -20 "$OUT" >&2
+  exit 2
+fi
+
+# Codex exits 0 even when its sandbox refused every command and it never saw
+# the diff. That is a failed run, not a review.
+if grep -q 'exec_command failed' "$OUT" && ! grep -qE '^ succeeded in [0-9]' "$OUT"; then
+  echo "redteam-codex: Codex could not run a single command, so NOTHING WAS REVIEWED — see $OUT" >&2
+  grep -m 3 'exec_command failed' "$OUT" | cut -c1-300 >&2
   exit 2
 fi
 

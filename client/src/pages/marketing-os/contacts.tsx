@@ -38,6 +38,7 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useBrand } from "@/hooks/useBrand";
 import { isMarketingOsEnabled } from "@/lib/featureFlags";
+import { batches } from "@/lib/batches";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -88,6 +89,11 @@ export default function ContactsListPage() {
   // Offset paging: each "Load more" fetches the next PAGE_SIZE rows. The
   // query key holds every filter, so changing one starts again at page 1.
   const PAGE_SIZE = 50;
+  // Server caps: contacts.ts bulk-update; tags.ts bulk-tag (contacts, and
+  // contacts × tags, per request).
+  const BULK_UPDATE_MAX = 1000;
+  const BULK_TAG_MAX = 200;
+  const BULK_TAG_PAIRS_MAX = 1000;
 
   const brandId = activeBrand?.id ?? null;
 
@@ -285,45 +291,65 @@ export default function ContactsListPage() {
     setTagFilterIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   };
 
+  // The bulk endpoints cap a request, and "Load more" can select past the cap.
+  // Whatever a failure leaves undone stays selected, ready to retry.
+  const inBatches = async (size: number, send: (ids: string[]) => Promise<void>) => {
+    const remaining = new Set(selected);
+    let done = 0;
+    let error: unknown = null;
+    for (const ids of batches(Array.from(selected), size)) {
+      try {
+        await send(ids);
+      } catch (e: unknown) {
+        error = e ?? new Error("Unknown error");
+        break;
+      }
+      ids.forEach((id) => remaining.delete(id));
+      done += ids.length;
+    }
+    setSelected(remaining);
+    return { done, error };
+  };
+  const bulkFailure = (verb: string, done: number, error: unknown) => {
+    const why = error instanceof Error ? error.message : "";
+    return done > 0 ? `${verb} ${done} before it stopped; the rest are still selected. ${why}` : why;
+  };
+
   const bulkTag = async (op: "assign" | "unassign", tagIds: string[]) => {
     if (selected.size === 0 || tagIds.length === 0 || !brandId) return;
-    try {
-      await apiRequest("POST", "/api/marketing/prospects/bulk-tag", {
-        prospectIds: Array.from(selected),
-        tagIds,
-        brandId,
-        op,
-      });
-      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/tags"] });
-      toast({
-        title: op === "assign"
-          ? `Tagged ${selected.size} contact(s)`
-          : `Untagged ${selected.size} contact(s)`,
-      });
-      setSelected(new Set());
-    } catch (e: unknown) {
-      toast({ title: "Bulk tag failed", description: e instanceof Error ? e.message : "", variant: "destructive" });
+    const verb = op === "assign" ? "Tagged" : "Untagged";
+    const size = Math.max(1, Math.min(BULK_TAG_MAX, Math.floor(BULK_TAG_PAIRS_MAX / tagIds.length)));
+    const { done, error } = await inBatches(size, async (prospectIds) => {
+      await apiRequest("POST", "/api/marketing/prospects/bulk-tag", { prospectIds, tagIds, brandId, op });
+    });
+    await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
+    await queryClient.invalidateQueries({ queryKey: ["/api/marketing/tags"] });
+    if (error) {
+      toast({ title: "Bulk tag failed", description: bulkFailure(verb, done, error), variant: "destructive" });
+    } else {
+      toast({ title: `${verb} ${done} contact(s)` });
     }
   };
 
   const bulkUpdate = async (patch: Record<string, any>, label: string) => {
     if (selected.size === 0) return;
-    try {
-      const res = await apiRequest("POST", "/api/marketing/contacts/bulk-update", {
-        ids: Array.from(selected),
-        patch,
-      });
+    let updated = 0;
+    let skipped = 0;
+    const { done, error } = await inBatches(BULK_UPDATE_MAX, async (ids) => {
+      const res = await apiRequest("POST", "/api/marketing/contacts/bulk-update", { ids, patch });
       const out = (await res.json()) as { updated: number; skipped: number };
-      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/brands"] });
+      updated += out.updated;
+      skipped += out.skipped;
+    });
+    await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
+    await queryClient.invalidateQueries({ queryKey: ["/api/brands"] });
+    if (error) {
+      toast({ title: "Bulk update failed", description: bulkFailure("Updated", done, error), variant: "destructive" });
+    } else {
       toast({
-        title: `Updated ${out.updated} contact(s): ${label}`,
-        description: out.skipped > 0 ? `${out.skipped} already had that value or were deleted.` : undefined,
+        title: `Updated ${updated} contact(s): ${label}`,
+        description: skipped > 0 ? `${skipped} already had that value or were deleted.` : undefined,
       });
-      setSelected(new Set());
-    } catch (e: unknown) {
-      toast({ title: "Bulk update failed", description: e instanceof Error ? e.message : "", variant: "destructive" });
     }
   };
 

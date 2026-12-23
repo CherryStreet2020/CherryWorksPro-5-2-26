@@ -8,7 +8,7 @@
  * cannot leak into the app. The old preview showed the body as escaped
  * text inside a mock-up with a made-up greeting, button and signature.
  */
-import { useEffect, useRef, useState } from "react";
+import { useState, type SyntheticEvent } from "react";
 
 export interface SentEmailPreviewProps {
   fromName: string;
@@ -30,24 +30,18 @@ function looksLikeHtml(body: string): boolean {
 }
 
 export function SentEmailPreview({ fromName, fromEmail, replyTo, subject, body, timing }: SentEmailPreviewProps) {
-  const frameRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(MIN_HEIGHT);
   const isEmpty = body.trim() === "";
   const isHtml = looksLikeHtml(body);
 
-  // srcDoc changes on every keystroke; re-measure after each load.
-  useEffect(() => {
-    const frame = frameRef.current;
-    if (!frame) return;
-    const measure = () => {
-      const doc = frame.contentDocument;
-      if (!doc?.body) return;
-      const h = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
-      setHeight(Math.min(Math.max(h, MIN_HEIGHT), MAX_HEIGHT));
-    };
-    frame.addEventListener("load", measure);
-    return () => frame.removeEventListener("load", measure);
-  }, []);
+  // On the frame itself, not in a mount effect: the frame only exists once
+  // there is a body, and it reloads on every edit of it.
+  const measure = (e: SyntheticEvent<HTMLIFrameElement>) => {
+    const doc = e.currentTarget.contentDocument;
+    if (!doc?.body) return;
+    const h = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+    setHeight(Math.min(Math.max(h, MIN_HEIGHT), MAX_HEIGHT));
+  };
 
   return (
     <div
@@ -70,7 +64,7 @@ export function SentEmailPreview({ fromName, fromEmail, replyTo, subject, body, 
           <div className="px-4 py-10 text-center text-sm text-neutral-500">Write the email body to see it here.</div>
         ) : (
           <iframe
-            ref={frameRef}
+            onLoad={measure}
             title="Email preview"
             // allow-same-origin only lets this page measure the frame's height;
             // without allow-scripts nothing inside the email can run.
