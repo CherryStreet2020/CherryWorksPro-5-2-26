@@ -151,7 +151,6 @@ const allowlist = [
   "uuid",
   "ws",
   "zod",
-  "zod-validation-error",
 ];
 
 async function buildAll() {

@@ -26,6 +26,7 @@ import { requireAuth, requireAdmin, sanitizeErrorMessage } from "./middleware";
 import { isMarketingOsEnabled } from "../lib/featureFlags";
 import { paramId } from "../lib/req-params";
 import { insertBrandSchema } from "@shared/schema";
+import { patchSchema } from "@shared/patch-schema";
 import {
   ObjectStorageService,
   objectStorageClient,
@@ -191,7 +192,7 @@ export function registerBrandRoutes(app: Express) {
     if (!isMarketingOsEnabled()) return res.status(404).json({ message: "Not found" });
     try {
       // Disallow orgId/id rewrites; everything else is optional via .partial()
-      const parsed = insertBrandSchema.partial().omit({ orgId: true }).parse(req.body);
+      const parsed = patchSchema(insertBrandSchema).omit({ orgId: true }).parse(req.body);
       // Task #160: same external-URL guard as POST. Only validate when the
       // caller actually sent a logoUrl (PATCH bodies are partial); leaving
       // it untouched preserves the existing value.

@@ -19,6 +19,7 @@ import {
   insertMarketingSequenceStepSchema,
   refineCampaignAudience,
 } from "@shared/schema";
+import { patchSchema } from "@shared/patch-schema";
 import { db } from "../../db";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 import { runScheduledSendTick } from "../../marketing/scheduled-send";
@@ -68,9 +69,7 @@ function errMsg(err: unknown): string {
 const createCampaignBody = insertMarketingCampaignSchema
   .omit({ orgId: true })
   .superRefine(refineCampaignAudience);
-const updateCampaignBody = insertMarketingCampaignSchema
-  .omit({ orgId: true, brandId: true })
-  .partial()
+const updateCampaignBody = patchSchema(insertMarketingCampaignSchema.omit({ orgId: true, brandId: true }))
   .superRefine(refineCampaignAudience);
 
 /**
@@ -91,7 +90,7 @@ async function assertSegmentBelongsToBrand(
 }
 
 const createSequenceBody = insertMarketingSequenceSchema.omit({ orgId: true });
-const updateSequenceBody = createSequenceBody.partial().omit({ brandId: true });
+const updateSequenceBody = patchSchema(createSequenceBody).omit({ brandId: true });
 
 const stepInputSchema = insertMarketingSequenceStepSchema
   .omit({ orgId: true, sequenceId: true, stepOrder: true })
@@ -105,8 +104,8 @@ const replaceStepsBody = z.object({
 });
 
 const enrollBody = z.object({
-  prospectIds: z.array(z.string().uuid()).max(1000).optional(),
-  segmentId: z.string().uuid().optional(),
+  prospectIds: z.array(z.string().guid()).max(1000).optional(),
+  segmentId: z.string().guid().optional(),
 }).refine(
   (b) => (b.prospectIds && b.prospectIds.length > 0) || !!b.segmentId,
   { message: "Provide prospectIds or segmentId" },
@@ -120,7 +119,7 @@ export function registerMarketingCampaignRoutes(app: Express) {
   // ── Campaigns ────────────────────────────────────────────────────────
   app.get("/api/marketing/campaigns", flagGate, requireAdminOrManager, async (req: Request, res: Response) => {
     try {
-      const brandId = z.string().uuid().parse(req.query.brandId);
+      const brandId = z.string().guid().parse(req.query.brandId);
       const rows = await storage.listCampaignsByBrand(req.session.orgId!, brandId);
       return res.json(rows);
     } catch (err: unknown) {
@@ -146,9 +145,9 @@ export function registerMarketingCampaignRoutes(app: Express) {
         const orgId = req.session.orgId!;
         const querySchema = z
           .object({
-            brandId: z.string().uuid(),
+            brandId: z.string().guid(),
             audienceType: z.enum(["all", "segment"]),
-            segmentId: z.string().uuid().optional(),
+            segmentId: z.string().guid().optional(),
           })
           .superRefine((q, ctx) => {
             if (q.audienceType === "segment" && !q.segmentId) {
@@ -202,7 +201,7 @@ export function registerMarketingCampaignRoutes(app: Express) {
     async (req: Request, res: Response) => {
       let brandId: string;
       try {
-        brandId = z.string().uuid().parse(req.query.brandId);
+        brandId = z.string().guid().parse(req.query.brandId);
       } catch (err: unknown) {
         return res.status(400).json({ message: errMsg(err) });
       }
@@ -461,7 +460,7 @@ export function registerMarketingCampaignRoutes(app: Express) {
   // ── Sequences ────────────────────────────────────────────────────────
   app.get("/api/marketing/sequences", flagGate, requireAdminOrManager, async (req: Request, res: Response) => {
     try {
-      const brandId = z.string().uuid().parse(req.query.brandId);
+      const brandId = z.string().guid().parse(req.query.brandId);
       const rows = await storage.listSequencesByBrand(req.session.orgId!, brandId);
       return res.json(rows);
     } catch (err: unknown) {
@@ -568,7 +567,7 @@ export function registerMarketingCampaignRoutes(app: Express) {
         const orgId = req.session.orgId!;
         const seq = await storage.getSequence(id, orgId);
         if (!seq) return res.status(404).json({ message: "Sequence not found" });
-        const querySchema = z.object({ segmentId: z.string().uuid() });
+        const querySchema = z.object({ segmentId: z.string().guid() });
         const parsed = querySchema.parse(req.query);
         const seg = await storage.getSegment(parsed.segmentId, orgId);
         if (!seg) return res.status(404).json({ message: "Segment not found" });
@@ -634,7 +633,7 @@ export function registerMarketingCampaignRoutes(app: Express) {
       try {
         const orgId = req.session.orgId!;
         const sequenceId = paramId(req);
-        const enrollmentId = z.string().uuid().parse(req.params.enrollmentId);
+        const enrollmentId = z.string().guid().parse(req.params.enrollmentId);
         const parsed = updateEnrollmentBody.parse(req.body);
         const updated = await storage.updateSequenceEnrollmentStatus(
           enrollmentId,
@@ -721,7 +720,7 @@ export function registerMarketingCampaignRoutes(app: Express) {
       try {
         const orgId = req.session.orgId!;
         const sequenceId = paramId(req);
-        const enrollmentId = z.string().uuid().parse(req.params.enrollmentId);
+        const enrollmentId = z.string().guid().parse(req.params.enrollmentId);
         const ok = await storage.deleteSequenceEnrollment(enrollmentId, orgId, sequenceId);
         if (!ok) return res.status(404).json({ message: "Enrollment not found" });
         return res.json({ ok: true });

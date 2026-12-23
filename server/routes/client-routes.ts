@@ -3,6 +3,7 @@ import { storage } from "../storage";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { randomBytes } from "crypto";
 import { clients, createClientSchema, projects, projectMembers, contactPortalAccessSchema, clientPortalDomainsSchema } from "@shared/schema";
+import { patchSchema } from "@shared/patch-schema";
 import { normalizeDomain, isSharedMailDomain } from "@shared/mail-domains";
 import { db } from "../db";
 import { sanitizeErrorMessage, requireAdmin, requireManagerOrAbove, requireAuth, fetchClientLogo, stripCostFieldsForRole } from "./middleware";
@@ -152,7 +153,7 @@ app.get("/api/clients/:id", requireAuth, async (req, res) => {
 });
 app.patch("/api/clients/:id", requireManagerOrAbove, async (req, res) => {
   try {
-    const parsed = createClientSchema.partial().parse(req.body);
+    const parsed = patchSchema(createClientSchema).parse(req.body);
     const updates: any = { ...parsed };
     if (req.body?.portalEmailDomains !== undefined) {
       const { portalEmailDomains } = clientPortalDomainsSchema.parse({ portalEmailDomains: req.body.portalEmailDomains });

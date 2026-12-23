@@ -36,19 +36,19 @@ export const MAX_ASYNC_IMPORT_ROWS = 50_000;
 const flagGate: RequestHandler = requireFeature("marketing_os");
 
 const importBody = z.object({
-  brandId: z.string().uuid(),
+  brandId: z.string().guid(),
   fileName: z.string().min(1).max(255),
   rows: z
-    .array(z.record(z.union([z.string(), z.number(), z.null()])))
+    .array(z.record(z.string(), z.union([z.string(), z.number(), z.null()])))
     .min(1)
     .max(MAX_ASYNC_IMPORT_ROWS),
-  mapping: z.record(z.string()),
+  mapping: z.record(z.string(), z.string()),
   dedupeStrategy: z.enum(["skip", "update"]),
   dryRun: z.boolean().optional().default(false),
   // Optional set of existing brand-scoped tag ids to apply to every
   // successfully created or updated contact. Validated server-side against
   // the import's brand. Capped at 50 (matches PUT /contacts/:id/tags).
-  tagIds: z.array(z.string().uuid()).max(50).optional().default([]),
+  tagIds: z.array(z.string().guid()).max(50).optional().default([]),
 });
 
 function errMsg(err: unknown): string {
@@ -202,9 +202,9 @@ export function registerMarketingContactImportRoutes(app: Express) {
   // would shadow `/presets` and the GET would 404 as a missing import.
 
   const presetCreateBody = z.object({
-    brandId: z.string().uuid(),
+    brandId: z.string().guid(),
     name: z.string().trim().min(1).max(80),
-    mapping: z.record(z.string()),
+    mapping: z.record(z.string(), z.string()),
   });
 
   app.get(

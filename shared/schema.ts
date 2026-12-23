@@ -24,6 +24,13 @@ import {
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// Zod 4 words a missing field as "Invalid input: expected string, received
+// undefined". People see some of these messages, so keep the short wording.
+z.config({
+  customError: (issue) =>
+    issue.code === "invalid_type" && issue.input === undefined ? "Required" : undefined,
+});
+
 export const roleEnum = pgEnum("user_role", ["ADMIN", "MANAGER", "TEAM_MEMBER"]);
 export const invoiceStatusEnum = pgEnum("invoice_status", [
   "DRAFT",
@@ -2048,7 +2055,7 @@ export const submitTimesheetSchema = z.object({
    * the target to belong to the same org; otherwise the field is ignored
    * and the caller's own userId is used.
    */
-  targetUserId: z.string().uuid().optional(),
+  targetUserId: z.string().guid().optional(),
 });
 
 export const rejectTimesheetSchema = z.object({
@@ -3133,28 +3140,28 @@ export const insertContactActivitySystemSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("tag_added"),
     payload: z.object({
-      tag_id: z.string().uuid(),
+      tag_id: z.string().guid(),
       tag_name: z.string().max(200),
     }).strict(),
   }),
   z.object({
     type: z.literal("tag_removed"),
     payload: z.object({
-      tag_id: z.string().uuid(),
+      tag_id: z.string().guid(),
       tag_name: z.string().max(200),
     }).strict(),
   }),
   z.object({
     type: z.literal("segment_added"),
     payload: z.object({
-      segment_id: z.string().uuid(),
+      segment_id: z.string().guid(),
       segment_name: z.string().max(200),
     }).strict(),
   }),
   z.object({
     type: z.literal("segment_removed"),
     payload: z.object({
-      segment_id: z.string().uuid(),
+      segment_id: z.string().guid(),
       segment_name: z.string().max(200),
     }).strict(),
   }),
@@ -3308,7 +3315,7 @@ export const contactSegments = pgTable(
  * (single source of truth for the strict filter contract).
  */
 export const contactSegmentFilterSchema = z.object({
-  tagIds: z.array(z.string().uuid()).max(20).default([]),
+  tagIds: z.array(z.string().guid()).max(20).default([]),
   search: z.string().max(200).default(""),
 }).strict();
 export type ContactSegmentFilter = z.infer<typeof contactSegmentFilterSchema>;
@@ -3491,7 +3498,7 @@ export const insertMarketingCampaignSchema = createInsertSchema(marketingCampaig
   body: z.string().max(50_000).default(""),
   sendAt: z.coerce.date().nullable().optional(),
   audienceType: campaignAudienceTypeSchema.default("all"),
-  audienceSegmentId: z.string().uuid().nullable().optional(),
+  audienceSegmentId: z.string().guid().nullable().optional(),
 });
 
 /**
