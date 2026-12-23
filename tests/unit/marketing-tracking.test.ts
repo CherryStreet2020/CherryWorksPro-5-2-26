@@ -397,12 +397,20 @@ describe("link rewriting matches an HTML parser", () => {
     // Not strictly linear: misnested formatting (`<b><i><a>`) runs parse5's
     // adoption agency and grows ~n^1.8 (measured: 5.5k reps ≈ 0.3–0.9 s, 11k
     // ≈ 1.1 s on a dev laptop). The budget guards against exponential or
-    // regex-style blow-ups, with headroom for slower machines and a busy
-    // parallel run, rather than timing the parser itself.
-    for (const html of ["<a ".repeat(16_000), "<b><i><a>".repeat(5_500), `<a href="${"&amp;".repeat(9_000)}">`]) {
-      const t = performance.now();
+    // regex-style blow-ups. It counts CPU time, best of three, because time on
+    // the clock mostly measures how busy the parallel run is (1.3–4.2 s for the
+    // same work); a real blow-up fails all three.
+    const cpuMs = (html: string) => {
+      const start = process.cpuUsage();
       withTracking(html, TOKEN);
-      expect(performance.now() - t, html.slice(0, 12)).toBeLessThan(3_000);
+      const used = process.cpuUsage(start);
+      return (used.user + used.system) / 1000;
+    };
+    for (const html of ["<a ".repeat(16_000), "<b><i><a>".repeat(5_500), `<a href="${"&amp;".repeat(9_000)}">`]) {
+      let best = Infinity;
+      // A comment makes each body new: a parsed body is remembered.
+      for (let i = 0; i < 3 && best >= 3_000; i++) best = Math.min(best, cpuMs(`<!--${i}-->${html}`));
+      expect(best, html.slice(0, 12)).toBeLessThan(3_000);
     }
   });
 
