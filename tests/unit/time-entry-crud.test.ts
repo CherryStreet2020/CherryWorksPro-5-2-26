@@ -1,11 +1,25 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { and, eq, inArray } from "drizzle-orm";
+import { db, pool } from "../../server/db";
+import { timeEntries, timesheetWeeks } from "@shared/schema";
 
 import { TEST_BASE as BASE } from "../helpers/base";
 interface Ctx { cookie: string; csrfToken: string }
 let adminCookie: Ctx;
 let teamMemberCookie: Ctx;
 let projectId: string;
+let teamMemberId: string;
 let entryId: string;
+const createdIds: string[] = [];
+let submittedWeek: { userId: string; weekStartDate: string } | null = null;
+
+/** Forget a week's timesheet, so a submit from an earlier run doesn't lock it. */
+async function clearTimesheet(week: { userId: string; weekStartDate: string }) {
+  await db.delete(timesheetWeeks).where(and(
+    eq(timesheetWeeks.userId, week.userId),
+    eq(timesheetWeeks.weekStartDate, week.weekStartDate),
+  ));
+}
 
 async function login(email: string, password: string): Promise<Ctx> {
   const res = await fetch(`${BASE}/api/auth/login`, {
@@ -69,17 +83,23 @@ describe("time_entry_crud_guards", () => {
     expect(createRes.ok).toBe(true);
     const created = await createRes.json();
     entryId = created.id;
+    createdIds.push(created.id);
+    teamMemberId = created.userId;
+  });
+
+  afterAll(async () => {
+    if (submittedWeek) await clearTimesheet(submittedWeek);
+    if (createdIds.length) await db.delete(timeEntries).where(inArray(timeEntries.id, createdIds));
+    await pool.end();
   });
 
   it("PATCH rejects edit on invoiced entry (400)", async () => {
-    const allEntries = await api("GET", "/api/time-entries", adminCookie);
-    const entries = await allEntries.json();
-    const invoicedEntry = entries.find((e: any) => e.invoiced === true);
-
-    if (!invoicedEntry) {
-      console.log("No invoiced entry found in system, creating scenario...");
-      return;
-    }
+    // Its own entry: one borrowed from the shared org can be un-invoiced or
+    // deleted by the file that made it between finding it and editing it.
+    const [own] = await db.select().from(timeEntries).where(eq(timeEntries.id, entryId));
+    const { id: _id, ...copy } = own;
+    const [invoicedEntry] = await db.insert(timeEntries).values({ ...copy, invoiced: true }).returning();
+    createdIds.push(invoicedEntry.id);
 
     const patchRes = await api("PATCH", `/api/time-entries/${invoicedEntry.id}`, adminCookie, {
       minutes: 999,
@@ -99,6 +119,8 @@ describe("time_entry_crud_guards", () => {
       pastSunday.setDate(pastSunday.getDate() - 1);
     }
     const weekStartDate = pastSunday.toISOString().split("T")[0];
+    submittedWeek = { userId: teamMemberId, weekStartDate };
+    await clearTimesheet(submittedWeek);
 
     const createRes = await api("POST", "/api/time-entries", teamMemberCookie, {
       projectId,
@@ -109,6 +131,7 @@ describe("time_entry_crud_guards", () => {
     });
     expect(createRes.ok).toBe(true);
     const created = await createRes.json();
+    createdIds.push(created.id);
 
     const submitRes = await api("POST", "/api/timesheets/submit", teamMemberCookie, {
       weekStartDate,
