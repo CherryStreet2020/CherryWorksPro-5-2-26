@@ -43,12 +43,12 @@ test.describe("Close Periods", () => {
 
       await page.getByTestId(`button-close-${id}`).click();
       await page.getByTestId("button-confirm-close").click();
-      await expect(page.getByText("Period closed")).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText("Period closed", { exact: true })).toBeVisible({ timeout: 10000 });
       await expect(page.getByTestId(`badge-status-${id}`)).toContainText(/closed/i);
 
       await page.getByTestId(`button-reopen-${id}`).click();
       await page.getByTestId("button-confirm-reopen").click();
-      await expect(page.getByText("Period reopened")).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText("Period reopened", { exact: true })).toBeVisible({ timeout: 10000 });
       await expect(page.getByTestId(`badge-status-${id}`)).toContainText(/open/i);
     } finally {
       await close();

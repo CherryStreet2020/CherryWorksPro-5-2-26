@@ -148,7 +148,12 @@ test.describe("Client detail — contacts + tabs + notes + billing (#440)", () =
     await page.getByTestId("tab-notes").click();
     const noteBody = `e2e note ${Date.now()}`;
     await page.getByTestId("input-note-body").fill(noteBody);
+    // The text is on screen in the input before it is saved, so wait for the save.
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/notes"),
+    );
     await page.getByTestId("button-add-note").click();
+    expect((await saved).ok()).toBe(true);
     await expect(page.getByText(noteBody).first()).toBeVisible({
       timeout: 10000,
     });
