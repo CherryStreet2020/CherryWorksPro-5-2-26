@@ -1,8 +1,8 @@
 name: CI
 
 on:
+  # Every PR, whatever its base, so stacked PRs are checked too.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
@@ -77,3 +77,82 @@ jobs:
 
       - name: Replay every shipped migration
         run: bash scripts/check-migrations.sh
+
+  image:
+    name: Build and boot the production image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build --build-arg GIT_COMMIT_SHA="$GITHUB_SHA" -t cwp:ci .
+
+      # Production mode verifies the database certificate, so the throwaway
+      # Postgres needs TLS and the container has to trust its certificate.
+      - name: Start Postgres 16 with TLS
+        run: |
+          set -euo pipefail
+          docker network create cwp
+          mkdir -p "$RUNNER_TEMP/tls" && cd "$RUNNER_TEMP/tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.crt \
+            -days 1 -subj "/CN=pg" -addext "subjectAltName=DNS:pg"
+          cp server.crt ca.crt && chmod 644 ca.crt
+          sudo chown 999:999 server.key server.crt && sudo chmod 600 server.key
+          docker run -d --name pg --network cwp \
+            -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cwp_ci \
+            -v "$PWD:/tls:ro" postgres:16 \
+            -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
+          for _ in $(seq 1 30); do
+            docker exec pg pg_isready -h 127.0.0.1 -U postgres -d cwp_ci && exit 0
+            sleep 2
+          done
+          docker logs pg; exit 1
+
+      # Runs the real entrypoint: schema push, startup migrations, server.
+      # Keys are generated for this run. No mail or Azure settings are passed.
+      - name: Boot the image
+        run: |
+          set -euo pipefail
+          docker run -d --name app --network cwp -p 8080:8080 \
+            -v "$RUNNER_TEMP/tls/ca.crt:/ca.crt:ro" -e NODE_EXTRA_CA_CERTS=/ca.crt \
+            -e DATABASE_URL=postgres://postgres:postgres@pg:5432/cwp_ci \
+            -e APP_BASE_URL=http://localhost:8080 -e SCHEDULERS_ENABLED=false \
+            -e SESSION_SECRET="$(openssl rand -hex 32)" \
+            -e BANKING_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            -e SMTP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            -e BACKUP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            cwp:ci
+          for _ in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/api/readyz 2>/dev/null | grep -q '"Healthy"' \
+              && curl -fsS http://localhost:8080/api/health | grep -q '"startup":"complete"'; then
+              echo "ready"; exit 0
+            fi
+            [ "$(docker inspect -f '{{.State.Running}}' app)" = true ] || break
+            sleep 3
+          done
+          echo "::error::the image did not become ready"; exit 1
+
+      - name: Check pages, tools and native packages inside the image
+        run: |
+          set -euo pipefail
+          for page in "" pricing login; do
+            curl -fsS -o /dev/null -w "/$page %{http_code}\n" "http://localhost:8080/$page"
+          done
+          docker exec app sh -c 'node -v && pg_dump --version && pdftoppm -v 2>&1 | head -1'
+          docker exec app node -e '
+            const { DefaultAzureCredential } = require("@azure/identity");
+            new DefaultAzureCredential();
+            const canvas = require("@napi-rs/canvas").createCanvas(10, 10);
+            if (!canvas.toBuffer("image/png").length) throw new Error("canvas");
+            const XLSX = require("xlsx");
+            const book = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([[1]]), "a");
+            if (!XLSX.write(book, { type: "buffer", bookType: "xlsx" }).length) throw new Error("xlsx");
+            console.log("native and Azure packages load on", process.version);
+          '
+
+      - name: Container logs
+        if: always()
+        run: docker logs app 2>&1 | tail -150 || true
