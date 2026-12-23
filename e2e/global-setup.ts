@@ -1,13 +1,15 @@
+import type { FullConfig } from "@playwright/test";
 import { Pool } from "pg";
 import bcrypt from "bcryptjs";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 // NOTE: do NOT eagerly import "../server/db" or
 // "../scripts/cleanup-e2e-brand-pollution" — server/db throws on import
 // when DATABASE_URL is unset, which would defeat the runtime DB-skip
 // guard below. Both modules are dynamically imported inside
 // `sweepStaleTestPollution` after the env check.
 
-const TEST_ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const TEST_ADMIN_PASSWORD = "admin123";
+const TEST_ADMIN_EMAIL = ADMIN_EMAIL;
+const TEST_ADMIN_PASSWORD = ADMIN_PASS;
 
 async function resetTestAdminPassword(pool: Pool): Promise<void> {
   const { rows } = await pool.query(
@@ -43,6 +45,75 @@ async function resetTestAdminPassword(pool: Pool): Promise<void> {
   console.log(
     `[e2e global-setup] Reset ${TEST_ADMIN_EMAIL} password to documented test value (${result.rowCount} row(s))`,
   );
+}
+
+/**
+ * Finish the onboarding a fresh database leaves open on the shared admin.
+ * Without this every page shows the set-up screen and every send is refused
+ * until the email address is verified.
+ */
+async function completeTestAdminSetup(pool: Pool): Promise<void> {
+  await pool.query(
+    `UPDATE users
+        SET temp_password = false,
+            onboarding_complete = true,
+            email_verified_at = COALESCE(email_verified_at, now())
+      WHERE email = $1`,
+    [TEST_ADMIN_EMAIL],
+  );
+  await pool.query(
+    `UPDATE orgs SET email = COALESCE(email, 'office@example.com')
+      WHERE id IN (SELECT org_id FROM users WHERE email = $1)`,
+    [TEST_ADMIN_EMAIL],
+  );
+}
+
+/**
+ * Timestamps are stored without a zone and read as UTC, so a Postgres on local
+ * time makes every "x ago" wrong by the machine's offset. Say so once, here.
+ */
+async function warnIfDatabaseNotUtc(pool: Pool): Promise<void> {
+  const { rows } = await pool.query<{ off: string }>(
+    `SELECT extract(timezone FROM now())::text AS off`,
+  );
+  if (Number(rows[0].off) !== 0) {
+    console.warn(
+      "[e2e global-setup] The database is not on UTC; tests that check relative times will fail. " +
+        "Run: ALTER DATABASE <name> SET timezone TO 'UTC'",
+    );
+  }
+}
+
+/**
+ * The dev server compiles each page the first time it is opened, which can
+ * take longer than a test waits. Walk every module from the entry point once,
+ * so no test pays for that. A built app has no such modules and is skipped.
+ */
+async function warmUpDevServer(baseURL: string): Promise<void> {
+  const started = Date.now();
+  const seen = new Set<string>(["/src/main.tsx"]);
+  const queue = [...seen];
+  const visit = async (path: string) => {
+    const res = await fetch(new URL(path, baseURL));
+    if (!res.ok || !/javascript/.test(res.headers.get("content-type") ?? "")) return;
+    const code = await res.text();
+    for (const [, next] of code.matchAll(/(?:from\s+|import\s*\(?\s*)"(\/src\/[^"]+|[^"]*\/\.vite\/deps\/[^"]+)"/g)) {
+      if (!seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  };
+  try {
+    while (queue.length > 0) {
+      await Promise.all(queue.splice(0, 8).map(visit));
+    }
+    console.log(
+      `[e2e global-setup] warmed ${seen.size} module(s) in ${Math.round((Date.now() - started) / 1000)}s`,
+    );
+  } catch (err) {
+    console.warn("[e2e global-setup] warm-up stopped early (non-fatal):", err);
+  }
 }
 
 async function lookupTestOrgId(pool: Pool): Promise<string | null> {
@@ -111,7 +182,10 @@ async function sweepStaleTestPollution(pool: Pool): Promise<void> {
   }
 }
 
-export default async function globalSetup() {
+export default async function globalSetup(config: FullConfig) {
+  const baseURL = config.projects[0]?.use.baseURL;
+  if (baseURL) await warmUpDevServer(baseURL);
+
   if (!process.env.DATABASE_URL) {
     console.warn(
       "[e2e global-setup] DATABASE_URL not set; skipping admin password reset and pre-test sweep",
@@ -122,6 +196,8 @@ export default async function globalSetup() {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   try {
     await resetTestAdminPassword(pool);
+    await completeTestAdminSetup(pool);
+    await warnIfDatabaseNotUtc(pool);
     await sweepStaleTestPollution(pool);
     // Task #432: mint a stable run id (worker processes read it via
     // test-results/e2e-run-id.txt) and best-effort sweep ABANDONED

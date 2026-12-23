@@ -1,4 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
 /*
  * ══════════════════════════════════════════════════════════════
@@ -7,8 +8,6 @@ import { test, expect, type Page, type APIRequestContext } from "@playwright/tes
  * ══════════════════════════════════════════════════════════════
  */
 
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 // ── Helpers ──
 
@@ -17,6 +16,9 @@ async function loginAsAdmin(page: Page) {
     data: { email: ADMIN_EMAIL, password: ADMIN_PASS },
   });
   expect(r.status()).toBe(200);
+  // Every write needs the CSRF token; send it with all later requests.
+  const csrf = (await page.request.get("/api/csrf-token")).headers()["x-csrf-token"] || "";
+  await page.context().setExtraHTTPHeaders({ "X-CSRF-Token": csrf });
 }
 
 async function assertPageOk(page: Page) {
@@ -473,7 +475,7 @@ test.describe("3-22 — Full Lifecycle", () => {
       data: {
         clientId,
         issuedDate: today,
-        expiryDate: "2026-12-31",
+        expiryDate: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
         lines: [{ description: "Scoping", quantity: 10, unitRate: 200 }],
       },
     });
@@ -519,7 +521,7 @@ test.describe("3-22 — Full Lifecycle", () => {
       data: {
         clientId,
         frequency: "MONTHLY",
-        nextIssueDate: "2026-05-01",
+        nextIssueDate: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
         templateLines: [{ description: "Monthly retainer", quantity: 1, unitRate: 5000 }],
       },
     });

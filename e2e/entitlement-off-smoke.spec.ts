@@ -9,8 +9,8 @@
  *   2. GET /api/marketing/contacts returns HTTP 404 (never 403, never
  *      a hint that the feature exists). Body must not name the feature.
  *   3. The Marketing sidebar group is NOT in the DOM at all.
- *   4. Visiting /marketing/contacts resolves to the standard NotFound
- *      page — no marketing UI renders.
+ *   4. Visiting /marketing/contacts renders the upgrade card — none of
+ *      the real marketing pages render.
  *
  * Login pattern + console-error filter mirror marketing-contacts-smoke.spec.ts.
  */
@@ -28,7 +28,7 @@ async function loginApi(request: APIRequestContext) {
 }
 
 test.describe("Sprint 2i — entitlement OFF smoke (cwpro-dev-pso)", () => {
-  test("stealth-404: API + sidebar + route resolve to NotFound", async ({ request, page }) => {
+  test("API is a stealth 404, no sidebar group, pages show the upgrade card", async ({ request, page }) => {
     // ── API layer ───────────────────────────────────────────────────
     await loginApi(request);
 
@@ -77,24 +77,19 @@ test.describe("Sprint 2i — entitlement OFF smoke (cwpro-dev-pso)", () => {
       clip: { x: 0, y: 0, width: 320, height: 800 },
     });
 
-    // /marketing/contacts must resolve to the app's NotFound page —
-    // no marketing component code paths execute.
+    // /marketing/contacts must show the upgrade card, not the real page.
     await page.goto("/marketing/contacts");
     await page.waitForLoadState("networkidle", { timeout: 15000 });
-    const errorTitle = page.locator('[data-testid="text-error-title"]');
-    await expect(errorTitle).toBeVisible({ timeout: 10000 });
-    // Tighten: must be the NotFound page specifically, not a 403/500/boundary
-    // page that share the same test id.
-    await expect(errorTitle).toHaveText(/Page Not Found/i);
+    const lockedCard = page.locator('[data-testid="card-marketing-os-locked"]');
+    await expect(lockedCard).toBeVisible();
     // Ensure no marketing UI leaked: contacts page-title must not exist.
     await expect(page.locator('[data-testid="text-page-title"]')).toHaveCount(0);
 
     // /marketing/companies — same contract.
     await page.goto("/marketing/companies");
     await page.waitForLoadState("networkidle", { timeout: 15000 });
-    const errorTitle2 = page.locator('[data-testid="text-error-title"]');
-    await expect(errorTitle2).toBeVisible({ timeout: 10000 });
-    await expect(errorTitle2).toHaveText(/Page Not Found/i);
+    await expect(lockedCard).toBeVisible();
+    await expect(page.locator('[data-testid="text-page-title"]')).toHaveCount(0);
 
     const realErrors = consoleErrors.filter(
       (e) =>

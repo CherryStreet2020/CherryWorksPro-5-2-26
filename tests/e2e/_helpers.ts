@@ -20,6 +20,11 @@ function tag(): string {
   return randomBytes(4).toString("hex");
 }
 
+/** YYYY-MM-DD, `offset` days from today. The app refuses time older than a year, so never hard-code dates. */
+export function dayFromNow(offset: number): string {
+  return new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+}
+
 export type JsonBody = Record<string, unknown> | unknown[];
 
 export async function postJson(iso: Iso, path: string, data: JsonBody = {}) {

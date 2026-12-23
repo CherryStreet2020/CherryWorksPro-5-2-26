@@ -66,15 +66,18 @@ async function openCampaignEditor(page: Page, brandId: string) {
     }
   }, brandId);
 
-  await page.goto("/");
-  await page.waitForResponse(
-    (r) => r.url().includes("/api/auth/me") && r.status() === 200,
-    { timeout: 15_000 },
-  );
-  await page.waitForResponse(
-    (r) => r.url().includes("/api/me/entitlements") && r.status() === 200,
-    { timeout: 15_000 },
-  );
+  // Listen first: these responses usually arrive before goto() resolves.
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes("/api/auth/me") && r.status() === 200,
+      { timeout: 15_000 },
+    ),
+    page.waitForResponse(
+      (r) => r.url().includes("/api/me/entitlements") && r.status() === 200,
+      { timeout: 15_000 },
+    ),
+    page.goto("/"),
+  ]);
 
   await Promise.all([
     page.waitForResponse(

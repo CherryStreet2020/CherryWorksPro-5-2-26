@@ -4,15 +4,12 @@
  * Centralises the boilerplate copy-pasted across ~30 specs in `e2e/`
  * so future specs can author against a stable surface. Mirrors the
  * conventions in `e2e/dashboard-kpi.spec.ts` (the canonical reference
- * spec) — both `CherryWorks2026!` and the seeded admin email are
- * preserved as defaults.
+ * spec).
  *
- * Why two passwords float around the repo: `e2e/global-setup.ts` will
- * normalise the seed admin to `admin123`, while the canonical e2e
- * suite uses `CherryWorks2026!`. The seed reset only fires when the
- * env has DATABASE_URL and an explicit drift is detected. To keep
- * specs working under both arrangements we fall back to `admin123`
- * if the primary login attempt 4xxs.
+ * There is ONE shared-admin password, `ADMIN_PASS`. `e2e/global-setup.ts`
+ * sets the seeded admin to it before every run. Specs must import it from
+ * here: a spec that guesses wrong gets a 401, and a handful of those locks
+ * the shared account, which then fails every later spec with a 429.
  */
 import { expect, request as pwRequest, type APIRequestContext, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
@@ -46,24 +43,16 @@ export async function freshApiContext(opts: { ip?: string } = {}): Promise<APIRe
   });
 }
 export const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-export const PRIMARY_ADMIN_PASS = "CherryWorks2026!";
-export const FALLBACK_ADMIN_PASS = "admin123";
+export const ADMIN_PASS = "admin123";
 
 export async function loginApi(
   request: APIRequestContext,
   email = ADMIN_EMAIL,
-  password = PRIMARY_ADMIN_PASS,
+  password = ADMIN_PASS,
 ): Promise<string> {
-  let r = await request.post(`${BASE}/api/auth/login`, {
+  const r = await request.post(`${BASE}/api/auth/login`, {
     data: { email, password },
   });
-  let usedPassword = password;
-  if (r.status() >= 400 && password === PRIMARY_ADMIN_PASS) {
-    r = await request.post(`${BASE}/api/auth/login`, {
-      data: { email, password: FALLBACK_ADMIN_PASS },
-    });
-    usedPassword = FALLBACK_ADMIN_PASS;
-  }
   expect(r.status(), `login as ${email} failed`).toBe(200);
   // Multi-org cold pick: a 200 with `{needsOrgPick: true, orgs}` does
   // NOT establish a session — we have to re-POST with `orgSlug` set
@@ -74,7 +63,7 @@ export async function loginApi(
     if (body && body.needsOrgPick && Array.isArray(body.orgs) && body.orgs.length > 0) {
       const orgSlug = body.orgs[0].slug;
       const r2 = await request.post(`${BASE}/api/auth/login`, {
-        data: { email, password: usedPassword, orgSlug },
+        data: { email, password, orgSlug },
       });
       expect(r2.status(), `org-pick login as ${email}/${orgSlug} failed`).toBe(200);
     }
@@ -82,7 +71,7 @@ export async function loginApi(
     // Body wasn't JSON or was empty — single-org login already
     // succeeded; nothing to follow up on.
   }
-  return usedPassword;
+  return password;
 }
 
 export async function getCsrfToken(
@@ -96,7 +85,7 @@ export async function getCsrfToken(
 export async function loginViaPage(
   page: Page,
   email = ADMIN_EMAIL,
-  password = PRIMARY_ADMIN_PASS,
+  password = ADMIN_PASS,
 ): Promise<void> {
   await page.goto("/login");
   await page.waitForSelector('[data-testid="input-email"]', { timeout: 15000 });
@@ -108,15 +97,6 @@ export async function loginViaPage(
     await page.waitForLoadState("networkidle", { timeout: 15000 });
   } catch {
     /* networkidle can be flaky on streaming responses */
-  }
-  // If the primary creds bounced, try fallback.
-  if (
-    password === PRIMARY_ADMIN_PASS &&
-    (await page.locator('[data-testid="text-login-error"]').isVisible().catch(() => false))
-  ) {
-    await page.fill('[data-testid="input-password"]', FALLBACK_ADMIN_PASS);
-    await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => undefined);
   }
   // Multi-org users land on the workspace picker
   // (`button-org-pick-<slug>`). Wait briefly and click the first

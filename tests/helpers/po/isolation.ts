@@ -177,9 +177,9 @@ export async function createIsolatedOrg(opts: {
     const userRow = await client.query<{ id: string }>(
       `INSERT INTO users (
          org_id, email, password, name, first_name, last_name, role,
-         is_active, onboarding_complete, temp_password
+         is_active, onboarding_complete, temp_password, email_verified_at
        )
-       VALUES ($1, $2, $3, $4, $5, $6, 'ADMIN', true, true, false)
+       VALUES ($1, $2, $3, $4, $5, $6, 'ADMIN', true, true, false, now())
        RETURNING id`,
       [orgId, email, hashed, `Iso Admin ${localId}`, "Iso", "Admin"],
     );
@@ -219,9 +219,9 @@ export async function addUserToIsolatedOrg(
   const r = await p.query<{ id: string }>(
     `INSERT INTO users (
        org_id, email, password, name, first_name, last_name, role,
-       is_active, onboarding_complete, temp_password
+       is_active, onboarding_complete, temp_password, email_verified_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, true, true, false)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, true, true, false, now())
      RETURNING id`,
     [orgId, email, hashed, `Iso ${role} ${localId}`, "Iso", role.replace("_", " "), role],
   );

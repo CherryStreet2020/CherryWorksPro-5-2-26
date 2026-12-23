@@ -25,7 +25,7 @@ function makeOneShotPostAborter() {
 
 async function seedClient(iso: IsolatedOrgFixture, label: string) {
   const r = await iso.request.post("/api/clients", {
-    data: { name: `${label} ${Date.now().toString(36)}` },
+    data: { name: `${label} ${Date.now().toString(36)}`, email: "client@example.com" },
     headers: { "X-CSRF-Token": iso.csrf },
   });
   expect(r.ok()).toBe(true);

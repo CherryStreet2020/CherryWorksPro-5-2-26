@@ -16,9 +16,12 @@ const ROUTES = [
 for (const r of ROUTES) {
   test.describe(`Public token ${r.route} — UI matrix`, () => {
     test(`malformed: ${r.route}/short surfaces not-found`, async ({ page }) => {
+      // /portal/<anything that is not a 64-character token> is a firm's
+      // customer portal, which shows its sign-in page.
+      const testId = r.route === "/portal" ? "portal-email" : r.notFoundTestId;
       const resp = await page.goto(`${r.route}/short`);
       expect(resp?.status() ?? 0).toBeLessThan(500);
-      await expect(page.locator(`[data-testid="${r.notFoundTestId}"]`)).toBeVisible({
+      await expect(page.locator(`[data-testid="${testId}"]`)).toBeVisible({
         timeout: 15_000,
       });
     });

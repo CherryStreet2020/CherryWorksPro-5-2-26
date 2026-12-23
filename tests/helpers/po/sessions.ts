@@ -121,9 +121,9 @@ export async function createRoleSeedOrg(): Promise<RoleSeedOrg> {
       const userRow = await client.query<{ id: string }>(
         `INSERT INTO users (
            org_id, email, password, name, first_name, last_name, role,
-           is_active, onboarding_complete, temp_password
+           is_active, onboarding_complete, temp_password, email_verified_at
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, true, true, false)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, true, true, false, now())
          RETURNING id`,
         [
           orgId,
@@ -240,7 +240,7 @@ export async function teardownRoleSeedOrg(seed: RoleSeedOrg): Promise<void> {
 // seedManagerPage, seedTeamMemberPage worker fixtures") and so any
 // future test harness can compose them independently.
 // ---------------------------------------------------------------------------
-import type { Fixtures, Browser, PlaywrightWorkerArgs, PlaywrightTestArgs } from "@playwright/test";
+import type { Fixtures, PlaywrightWorkerArgs, PlaywrightTestArgs } from "@playwright/test";
 
 export interface RoleSessionWorkerFixtures {
   roleSeedOrg: RoleSeedOrg;

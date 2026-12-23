@@ -48,6 +48,10 @@ test.describe.serial("auth » signup welcome email", () => {
         plan: "STARTER",
       },
     });
+    test.skip(
+      res.status() === 503 && !process.env.STRIPE_SECRET_KEY,
+      "Signup creates a Stripe customer: STRIPE_SECRET_KEY is not set",
+    );
     expect(res.status(), await res.text()).toBe(200);
     const body = await res.json();
     expect(body.user?.email).toBe(email);

@@ -33,7 +33,7 @@ import {
 import type { IsolatedOrgFixture } from "../helpers/po/fixtures";
 import { BASE } from "../helpers/po/auth";
 import { request as pwRequest } from "@playwright/test";
-import { postJson } from "./_helpers";
+import { dayFromNow, postJson } from "./_helpers";
 
 const test = base;
 
@@ -178,8 +178,8 @@ test.describe("Phase 3: Project CRUD", () => {
       clientId: client.id,
       description: "E2E womb-to-tomb test project",
       budgetHours: 100,
-      startDate: "2026-03-01",
-      endDate: "2026-12-31",
+      startDate: dayFromNow(-30),
+      endDate: dayFromNow(300),
     });
     expect(res.ok()).toBeTruthy();
     const project = await res.json();
@@ -195,10 +195,13 @@ test.describe("Phase 3: Project CRUD", () => {
 
     const teamMembersRes = await iso.request.get("/api/users/team-members");
     const teamMembers = await teamMembersRes.json();
-    expect(teamMembers.length).toBeGreaterThan(0);
+    // The admin logs the time below, so the admin needs the rate. The list is
+    // in no fixed order: taking its first row sometimes rated the wrong person
+    // and the invoice in 6.1 came out at $0.
+    expect(teamMembers.map((u: any) => u.id)).toContain(iso.userId);
 
     const res = await postJson(iso, `/api/projects/${project.id}/members`, {
-      userId: teamMembers[0].id,
+      userId: iso.userId,
       hourlyRate: 150,
     });
     expect(res.ok()).toBeTruthy();
@@ -390,12 +393,14 @@ test.describe("Phase 6: Invoice Lifecycle", () => {
     if (!invoiceId) return;
     const sendRes = await postJson(iso, `/api/invoices/${invoiceId}/send`, {});
     expect(sendRes.ok()).toBeTruthy();
+    expect((await sendRes.json()).publicToken).toBeTruthy();
 
+    // The list leaves the public token out on purpose.
     const invRes = await iso.request.get("/api/invoices");
     const invoices = await invRes.json();
     const invoice = invoices.find((i: any) => i.id === invoiceId);
     expect(invoice.status).toBe("SENT");
-    expect(invoice.publicToken).toBeTruthy();
+    expect(invoice.publicToken).toBeUndefined();
   });
 
   test("6.4 Download PDF", async () => {

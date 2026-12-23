@@ -52,10 +52,13 @@ test.describe("Dashboard Outstanding KPI regression", () => {
     await login(request);
     const csrf = await getCsrfToken(request);
 
-    const clientsRes = await request.get(`${BASE}/api/clients`);
-    const clients = await clientsRes.json();
-    expect(clients.length).toBeGreaterThan(0);
-    const clientId = clients[0].id;
+    // Own client: a fresh database has none.
+    const clientRes = await apiPost(request, csrf, "/api/clients", {
+      name: `KPI Client ${Date.now()}`,
+      email: "kpi@example.com",
+    });
+    expect(clientRes.status()).toBe(200);
+    const clientId = (await clientRes.json()).id;
 
     const kpiBefore = await getKpis(request);
     const outstandingBefore = Number(kpiBefore.totalOutstanding);

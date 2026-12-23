@@ -93,8 +93,8 @@ export async function createManagerUser(
   const r = await revPool().query<{ id: string }>(
     `INSERT INTO users
        (org_id, email, password, name, first_name, last_name, role,
-        is_active, onboarding_complete, temp_password)
-     VALUES ($1,$2,$3,$4,'Mgr','User','MANAGER',true,true,false)
+        is_active, onboarding_complete, temp_password, email_verified_at)
+     VALUES ($1,$2,$3,$4,'Mgr','User','MANAGER',true,true,false,now())
      RETURNING id`,
     [orgId, email, hashed, `Mgr ${localId}`],
   );
