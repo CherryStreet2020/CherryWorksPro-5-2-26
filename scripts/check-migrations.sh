@@ -63,8 +63,11 @@ if [[ ! -d "$MIGRATIONS_DIR" ]]; then
 fi
 
 echo "[check-migrations] Resetting public schema on disposable database…"
-psql "$MIGRATION_CHECK_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c \
-  'DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;'
+# Options go BEFORE the URL: psql on Windows ignores anything after the first
+# positional argument, so the reverse order ran no SQL and still reported OK.
+psql -v ON_ERROR_STOP=1 -q \
+  -c 'DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;' \
+  "$MIGRATION_CHECK_DATABASE_URL"
 
 # Mirror production boot: the SQL replay phase runs against a database
 # that already has the Drizzle-managed base schema (production keeps
@@ -116,7 +119,7 @@ for full in "${SQL_FILES[@]}"; do
     continue
   fi
   echo "[check-migrations] replay: $name"
-  if ! psql "$MIGRATION_CHECK_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$full"; then
+  if ! psql -v ON_ERROR_STOP=1 -q -f "$full" "$MIGRATION_CHECK_DATABASE_URL"; then
     FAILED="$name"
     break
   fi
