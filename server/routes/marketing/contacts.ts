@@ -55,6 +55,20 @@ const listQuery = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
+const bulkUpdateBody = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(1000),
+  patch: z
+    .object({
+      lifecycleStage: z.enum(marketingProspectLifecycleStageEnum.enumValues).optional(),
+      // Any value means "unsubscribe now"; the server sets the timestamp.
+      unsubscribedAt: z.union([z.string(), z.boolean()]).optional(),
+    })
+    .strict()
+    .refine((p) => p.lifecycleStage !== undefined || p.unsubscribedAt !== undefined, {
+      message: "Nothing to update",
+    }),
+});
+
 function parseTagIdsQuery(raw: unknown): string[] {
   const arr = Array.isArray(raw)
     ? (raw as string[])
@@ -108,20 +122,66 @@ export function registerContactRoutes(app: Express): void {
 
       // Replaces the pre-2o.0 storage.listContactsByOrg(...) call that
       // read from client_contacts.
-      const rows = await storage.listProspectsByOrg(orgId, { ...parsed.data, tagIds });
-      return res.json(rows);
+      const filters = { ...parsed.data, tagIds };
+      const [rows, total] = await Promise.all([
+        storage.listProspectsByOrg(orgId, filters),
+        storage.countProspectsByOrg(orgId, filters),
+      ]);
+      // The body stays a plain array (other callers read it that way); the
+      // full match count rides in a header for the list page's paging.
+      res.setHeader("X-Total-Count", String(total));
+      return res.json(await storage.attachProspectRelations(orgId, rows));
     } catch (err) {
       return res.status(500).json({ message: errMsg(err) });
     }
   });
 
+  // POST /api/marketing/contacts/bulk-update — the contacts list's bulk bar
+  // (set lifecycle stage, mark unsubscribed). Registered before /:id routes.
+  app.post(
+    "/api/marketing/contacts/bulk-update",
+    flagGate,
+    requireAdminOrManager,
+    async (req: Request, res: Response) => {
+      try {
+        const orgId = req.session.orgId!;
+        const parsed = bulkUpdateBody.safeParse(req.body);
+        if (!parsed.success) {
+          return res.status(400).json({ message: "Invalid request", errors: parsed.error.flatten() });
+        }
+        const { ids, patch } = parsed.data;
+        const updated = await storage.bulkUpdateProspects(orgId, ids, {
+          lifecycleStage: patch.lifecycleStage,
+          unsubscribedAt: patch.unsubscribedAt ? new Date() : undefined,
+        });
+        for (const p of updated.filter((r) => r.newlyUnsubscribed)) {
+          await storage
+            .createActivity({
+              orgId,
+              brandId: p.brandId,
+              prospectId: p.id,
+              type: "unsubscribed",
+              actorId: req.session.userId ?? null,
+              payload: { source: "bulk_action" },
+            } as any)
+            .catch((err: unknown) => console.error("[marketing] bulk unsubscribe activity failed:", err));
+        }
+        return res.json({ updated: updated.length, skipped: ids.length - updated.length });
+      } catch (err) {
+        return res.status(500).json({ message: errMsg(err) });
+      }
+    },
+  );
+
   // GET /api/marketing/contacts/:id
   app.get("/api/marketing/contacts/:id", flagGate, requireAuth, async (req: Request, res: Response) => {
     try {
       const id = idParam.parse(req.params.id);
-      const row = await storage.getProspect(id, req.session.orgId!);
+      const orgId = req.session.orgId!;
+      const row = await storage.getProspect(id, orgId);
       if (!row) return res.status(404).json({ message: "Contact not found" });
-      return res.json(row);
+      const [withRelations] = await storage.attachProspectRelations(orgId, [row]);
+      return res.json(withRelations);
     } catch (err) {
       return res.status(400).json({ message: errMsg(err) });
     }

@@ -7,6 +7,10 @@
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 
+// Hermetic against a developer shell (CI never sets it): capture mode would
+// divert the send before the mocked transport sees it.
+delete process.env.EMAIL_CAPTURE_DIR;
+
 /**
  * Task #137 — credential guard.
  *

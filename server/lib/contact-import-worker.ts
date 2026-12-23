@@ -37,8 +37,9 @@ const VALID_PROSPECT_STAGES: ReadonlySet<MarketingProspectLifecycleStage> =
 
 /**
  * Sprint 2o.0 5b1d (HR4): field-map a planContactImport row (PSO clientContact
- * shape) to InsertMarketingProspect. Drops PSO-only fields (role, companyName,
- * twitterUrl, leadStatus); maps `source` → `leadSource` with a "csv-import"
+ * shape) to InsertMarketingProspect. Drops PSO-only fields (role, twitterUrl,
+ * leadStatus); companyName is passed to createProspect separately, which links
+ * the company. Maps `source` → `leadSource` with a "csv-import"
  * default; coerces lifecycleStage against the marketing enum. Scope-fenced:
  * does NOT modify the planner — only the payload at the write site.
  */
@@ -187,6 +188,7 @@ export async function runContactImportJob(
             // prospect at the end), so no emit-suppression flag is needed.
             const inserted = await storage.createProspect(
               mapPlanDataToProspect(plan.data, orgId, brandId),
+              { companyName: plan.data.companyName ?? null },
             );
             created++;
             taggableProspectIds.push(inserted.id);
@@ -211,6 +213,7 @@ export async function runContactImportJob(
           if (!existing) {
             const inserted = await storage.createProspect(
               mapPlanDataToProspect(plan.data, orgId, brandId),
+              { companyName: plan.data.companyName ?? null },
             );
             created++;
             taggableProspectIds.push(inserted.id);
@@ -221,7 +224,12 @@ export async function runContactImportJob(
               mapPlanDataToProspect(plan.data, orgId, brandId);
             void _o;
             void _b;
-            await storage.updateProspect(existing.id, orgId, patch);
+            const after = await storage.updateProspect(existing.id, orgId, patch);
+            // Links the contact to a company if it has none yet; never
+            // moves one that is already linked.
+            if (after) {
+              await storage.linkProspectToCompany(after, { companyName: plan.data.companyName ?? null });
+            }
             updated++;
             taggableProspectIds.push(existing.id);
           }

@@ -59,7 +59,10 @@ describe("convertProspectToCustomer / convertMarketingCompanyToClient", () => {
       orgId,
       firstName: "Solo",
       lastName: "Lead",
-      email: `solo+${Date.now()}@example.com`,
+      // A free-mail address: a work-email domain would now auto-link a
+      // company (server/marketing/company-link.ts), and this scenario is
+      // about a prospect with none.
+      email: `solo+${Date.now()}@gmail.com`,
       lifecycleStage: "lead",
     });
 

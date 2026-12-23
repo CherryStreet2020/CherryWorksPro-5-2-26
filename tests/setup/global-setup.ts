@@ -18,6 +18,7 @@
  * The dev workflow on port 5000 continues to run independently.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createWriteStream } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const TEST_PORT = 5100;
@@ -26,6 +27,7 @@ const READY_TIMEOUT_MS = 60_000;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 let child: ChildProcess | null = null;
+let shuttingDown = false;
 
 // Ready means the port answers AND startup (migrations + the NODE_ENV=test QA
 // user seed) has finished: /api/health reports `startup: "complete"`. Waiting on
@@ -64,15 +66,42 @@ async function isPortBound(): Promise<boolean> {
   }
 }
 
+const IS_WINDOWS = process.platform === "win32";
+
+/** Pids listening on TEST_PORT. Linux: `ss`; Windows: `netstat -ano`. */
+function pidsOnPort(): string[] {
+  if (IS_WINDOWS) {
+    const probe = spawnSync("netstat", ["-ano", "-p", "TCP"], { encoding: "utf8", windowsHide: true });
+    const pids = new Set<string>();
+    for (const line of (probe.stdout || "").split(/\r?\n/)) {
+      const cols = line.trim().split(/\s+/);
+      // Proto  Local Address  Foreign Address  State  PID
+      if (cols.length >= 5 && cols[3] === "LISTENING" && cols[1].endsWith(`:${TEST_PORT}`) && cols[4] !== "0") {
+        pids.add(cols[4]);
+      }
+    }
+    return [...pids];
+  }
+  const probe = spawnSync("bash", ["-lc", `ss -ltnp 'sport = :${TEST_PORT}' 2>/dev/null | awk 'NR>1{print $0}' | grep -oE 'pid=[0-9]+' | sort -u | sed 's/pid=//'`], { encoding: "utf8" });
+  return (probe.stdout || "").trim().split("\n").filter(Boolean);
+}
+
+/** Kill a pid and, on Windows, its whole tree (no process groups there). */
+function forceKill(pid: number): void {
+  if (IS_WINDOWS) {
+    spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    return;
+  }
+  try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+}
+
 function killWhateverIsOnPort(): void {
-  // Best-effort: find any pids bound to TEST_PORT (LISTEN) and SIGKILL them.
+  // Best-effort: find any pids bound to TEST_PORT (LISTEN) and kill them.
   // We do this synchronously so spawn() below sees a free port.
   try {
-    const probe = spawnSync("bash", ["-lc", `ss -ltnp 'sport = :${TEST_PORT}' 2>/dev/null | awk 'NR>1{print $0}' | grep -oE 'pid=[0-9]+' | sort -u | sed 's/pid=//'`], { encoding: "utf8" });
-    const pids = (probe.stdout || "").trim().split("\n").filter(Boolean);
-    for (const pid of pids) {
+    for (const pid of pidsOnPort()) {
       console.log(`[vitest globalSetup] Killing stray pid ${pid} on :${TEST_PORT}`);
-      try { process.kill(Number(pid), "SIGKILL"); } catch { /* already gone */ }
+      forceKill(Number(pid));
     }
   } catch (err) {
     console.warn(`[vitest globalSetup] port-reclaim probe failed: ${String(err)}`);
@@ -114,9 +143,24 @@ export async function setup(): Promise<void> {
       PORT: String(TEST_PORT),
     },
     stdio: ["ignore", "pipe", "pipe"],
-    // Run in its own process group so we can SIGKILL the entire tree on teardown.
-    detached: true,
+    // Run in its own process group so we can SIGKILL the entire tree on
+    // teardown. Windows has no process groups (teardown uses taskkill /T),
+    // and npx there is npx.cmd, which only runs through a shell.
+    detached: !IS_WINDOWS,
+    shell: IS_WINDOWS,
+    windowsHide: true,
   });
+
+  // Read stdout even though nothing here needs it: the server logs every
+  // request, and once an unread pipe fills up its next write blocks and every
+  // later request hangs. TEST_SERVER_LOG=<file> keeps the output to look at.
+  const logFile = process.env.TEST_SERVER_LOG ? createWriteStream(process.env.TEST_SERVER_LOG) : null;
+  if (logFile) {
+    child.stdout?.pipe(logFile);
+    child.stderr?.pipe(logFile);
+  } else {
+    child.stdout?.resume();
+  }
 
   // Surface fatal errors during boot
   child.stderr?.on("data", (buf: Buffer) => {
@@ -127,7 +171,7 @@ export async function setup(): Promise<void> {
   });
 
   child.on("exit", (code, signal) => {
-    if (code !== 0 && code !== null) {
+    if (code !== 0 && code !== null && !shuttingDown) {
       console.error(`[vitest globalSetup] Test server exited with code=${code} signal=${signal}`);
     }
   });
@@ -137,6 +181,11 @@ export async function setup(): Promise<void> {
 }
 
 function killGroup(pid: number, signal: NodeJS.Signals): void {
+  if (IS_WINDOWS) {
+    // taskkill /T takes the shell, npx, tsx and the server together.
+    forceKill(pid);
+    return;
+  }
   try {
     // Negative pid = signal entire process group (we used detached:true above).
     process.kill(-pid, signal);
@@ -147,6 +196,7 @@ function killGroup(pid: number, signal: NodeJS.Signals): void {
 
 export async function teardown(): Promise<void> {
   console.log("[vitest globalSetup] Shutting down test server");
+  shuttingDown = true; // a forced kill (taskkill /F) exits non-zero by design
 
   if (child && child.pid && !child.killed) {
     const pid = child.pid;

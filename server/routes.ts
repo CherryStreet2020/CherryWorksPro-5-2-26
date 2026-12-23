@@ -45,6 +45,7 @@ import { registerMarketingCampaignRoutes } from "./routes/marketing/campaigns";
 import { registerMarketingUnsubscribeRoutes } from "./routes/marketing/unsubscribe";
 import { registerMarketingTrackingRoutes } from "./routes/marketing/tracking";
 import { registerCompanyRoutes } from "./routes/marketing/companies";
+import { registerEmailPreviewFrameRoute } from "./routes/marketing/email-preview-frame";
 import { registerProjectRoutes } from "./routes/project-routes";
 import { registerTimeRoutes } from "./routes/time-routes";
 import { registerSupportCaseRoutes } from "./routes/support-case-routes";
@@ -712,6 +713,7 @@ export async function registerRoutes(
   registerMarketingCampaignRoutes(app);
   registerMarketingUnsubscribeRoutes(app);
   registerCompanyRoutes(app);
+  registerEmailPreviewFrameRoute(app);
   registerWebhookDashboardRoutes(app);
   registerInvoiceThemesRoutes(app);
   registerAutoChargeRoutes(app);

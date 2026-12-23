@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Plus, Search, X, Building2, ChevronRight } from "lucide-react";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -22,11 +22,11 @@ import { Label } from "@/components/ui/label";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import type { Company, Brand } from "@shared/schema";
+import type { MarketingCompany, Brand } from "@shared/schema";
 import { MarketingOsTabs } from "@/components/marketing-os/marketing-os-tabs";
 import { BrandBadge } from "@/components/marketing-os/brand-badge";
 
-type CompanyRow = Company & { contactsCount: number };
+type CompanyRow = MarketingCompany & { contactsCount: number };
 
 export default function CompaniesListPage() {
   const flagOn = isMarketingOsEnabled();
@@ -36,29 +36,33 @@ export default function CompaniesListPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [deletedFilter, setDeletedFilter] = useState<"exclude" | "only" | "all">("exclude");
   const PAGE_SIZE = 50;
-  const [pages, setPages] = useState(1);
 
   const brandId = activeBrand?.id ?? null;
 
-  useEffect(() => { setPages(1); }, [brandId, searchTerm, deletedFilter]);
-
-  const { data: rows = [], isLoading } = useQuery<CompanyRow[]>({
-    queryKey: ["/api/marketing/companies", brandId, searchTerm, deletedFilter, pages],
+  const companiesQuery = useInfiniteQuery<{ rows: CompanyRow[]; total: number }>({
+    queryKey: ["/api/marketing/companies", brandId, searchTerm, deletedFilter],
     enabled: flagOn,
-    queryFn: async () => {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
       const sp = new URLSearchParams();
       if (brandId) sp.set("brandId", brandId);
-      if (searchTerm.trim()) sp.set("q", searchTerm.trim());
-      if (deletedFilter !== "exclude") sp.set("deleted", deletedFilter);
-      sp.set("limit", String(PAGE_SIZE * pages));
+      if (searchTerm.trim()) sp.set("search", searchTerm.trim());
+      sp.set("deleted", deletedFilter);
+      sp.set("limit", String(PAGE_SIZE));
+      sp.set("offset", String(pageParam));
       const res = await fetch(`/api/marketing/companies?${sp.toString()}`, { credentials: "include" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      return json.rows as CompanyRow[];
+      return { rows: json.rows as CompanyRow[], total: Number(json.total ?? json.rows.length) };
+    },
+    getNextPageParam: (last, all) => {
+      const loaded = all.reduce((n, p) => n + p.rows.length, 0);
+      return last.rows.length === PAGE_SIZE && loaded < last.total ? loaded : undefined;
     },
   });
-
-  const hasMore = rows.length === PAGE_SIZE * pages;
+  const rows = useMemo(() => companiesQuery.data?.pages.flatMap((p) => p.rows) ?? [], [companiesQuery.data]);
+  const total = companiesQuery.data?.pages[0]?.total ?? 0;
+  const isLoading = companiesQuery.isLoading;
 
   if (!flagOn) {
     return (
@@ -182,9 +186,11 @@ export default function CompaniesListPage() {
           ) : rows.length === 0 ? (
             <div className="text-center py-16" data-testid="empty-state-companies">
               <Building2 className="w-10 h-10 mx-auto mb-3" style={{ color: "var(--lux-text-muted)" }} />
-              <p className="text-base mb-1" style={{ color: "var(--lux-text)" }}>No companies yet</p>
+              <p className="text-base mb-1" style={{ color: "var(--lux-text)" }}>
+                {searchTerm || deletedFilter !== "exclude" ? "No companies match" : "No companies yet"}
+              </p>
               <p className="text-sm" style={{ color: "var(--lux-text-muted)" }}>
-                Add a company manually, or one will be created automatically when you save a contact with a work email.
+                Add a company manually, or one is created automatically when you add or import a contact with a work email.
               </p>
             </div>
           ) : (
@@ -195,7 +201,6 @@ export default function CompaniesListPage() {
                   <th className="px-4 py-2 text-left font-medium" style={{ color: "var(--lux-text-muted)" }}>Domain</th>
                   <th className="px-4 py-2 text-left font-medium" style={{ color: "var(--lux-text-muted)" }}>Industry</th>
                   <th className="px-4 py-2 text-left font-medium" style={{ color: "var(--lux-text-muted)" }}>Size</th>
-                  <th className="px-4 py-2 text-left font-medium" style={{ color: "var(--lux-text-muted)" }}>Source</th>
                   <th className="px-4 py-2 text-right font-medium" style={{ color: "var(--lux-text-muted)" }}>Contacts</th>
                   <th className="px-4 py-2 w-10"></th>
                 </tr>
@@ -225,8 +230,7 @@ export default function CompaniesListPage() {
                     </td>
                     <td className="px-4 py-2" style={{ color: "var(--lux-text-muted)" }} data-testid={`text-domain-${c.id}`}>{c.domain || "—"}</td>
                     <td className="px-4 py-2" style={{ color: "var(--lux-text-muted)" }} data-testid={`text-industry-${c.id}`}>{c.industry || "—"}</td>
-                    <td className="px-4 py-2" style={{ color: "var(--lux-text-muted)" }} data-testid={`text-size-${c.id}`}>{c.sizeBand || "—"}</td>
-                    <td className="px-4 py-2" style={{ color: "var(--lux-text-muted)" }} data-testid={`text-source-${c.id}`}>{c.source || "—"}</td>
+                    <td className="px-4 py-2" style={{ color: "var(--lux-text-muted)" }} data-testid={`text-size-${c.id}`}>{c.sizeBucket || "—"}</td>
                     <td className="px-4 py-2 text-right" style={{ color: "var(--lux-text)" }} data-testid={`text-contacts-count-${c.id}`}>{c.contactsCount}</td>
                     <td className="px-4 py-2">
                       <Link href={`/marketing/companies/${c.id}`} data-testid={`link-company-detail-${c.id}`}>
@@ -239,9 +243,25 @@ export default function CompaniesListPage() {
             </table>
           )}
         </CardContent>
-        {hasMore && (
-          <div className="p-3 text-center" style={{ borderTop: "1px solid var(--lux-border)" }}>
-            <Button variant="ghost" size="sm" onClick={() => setPages((p) => p + 1)} data-testid="button-load-more">Load more</Button>
+        {rows.length > 0 && (
+          <div
+            className="px-4 py-3 flex items-center justify-between gap-3 text-sm"
+            style={{ borderTop: "1px solid var(--lux-border)", color: "var(--lux-text-muted)" }}
+          >
+            <span data-testid="text-companies-count">
+              Showing {rows.length.toLocaleString()} of {total.toLocaleString()} compan{total === 1 ? "y" : "ies"}
+            </span>
+            {companiesQuery.hasNextPage && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void companiesQuery.fetchNextPage()}
+                disabled={companiesQuery.isFetchingNextPage}
+                data-testid="button-load-more"
+              >
+                {companiesQuery.isFetchingNextPage ? "Loading…" : "Load more"}
+              </Button>
+            )}
           </div>
         )}
       </Card>
@@ -259,7 +279,7 @@ function AddCompanyButton({ brandId, brands }: { brandId: string | null; brands:
   // brand they aren't viewing. Switch brands via the BrandSwitcher to
   // create under a different brand.
   const [form, setForm] = useState({
-    name: "", domain: "", industry: "", sizeBand: "",
+    name: "", domain: "", industry: "", sizeBucket: "",
     brandId: brandId ?? (brands[0]?.id ?? ""),
   });
 
@@ -280,12 +300,12 @@ function AddCompanyButton({ brandId, brands }: { brandId: string | null; brands:
         name: form.name.trim(),
         domain: form.domain.trim() || null,
         industry: form.industry.trim() || null,
-        sizeBand: form.sizeBand.trim() || null,
+        sizeBucket: form.sizeBucket.trim() || null,
         brandId: form.brandId || null,
       });
       await queryClient.invalidateQueries({ queryKey: ["/api/marketing/companies"] });
       toast({ title: "Company created" });
-      setForm({ name: "", domain: "", industry: "", sizeBand: "", brandId: form.brandId });
+      setForm({ name: "", domain: "", industry: "", sizeBucket: "", brandId: form.brandId });
       setOpen(false);
     } catch (e: unknown) {
       toast({ title: "Failed to create company", description: e instanceof Error ? e.message : "", variant: "destructive" });
@@ -344,7 +364,7 @@ function AddCompanyButton({ brandId, brands }: { brandId: string | null; brands:
             </div>
             <div>
               <Label htmlFor="add-co-size">Size</Label>
-              <Input id="add-co-size" placeholder="1-10, 11-50…" value={form.sizeBand} onChange={(e) => setForm({ ...form, sizeBand: e.target.value })} data-testid="input-add-size" />
+              <Input id="add-co-size" placeholder="1-10, 11-50…" value={form.sizeBucket} onChange={(e) => setForm({ ...form, sizeBucket: e.target.value })} data-testid="input-add-size" />
             </div>
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: "var(--lux-border)" }}>

@@ -1,5 +1,8 @@
 import { describe, it, expect, afterAll } from "vitest";
+import { and, eq, isNull } from "drizzle-orm";
 import { TEST_BASE as BASE } from "../helpers/base";
+import { db } from "../../server/db";
+import { supportSlaPolicies } from "@shared/schema";
 
 interface Ctx { cookie: string; csrfToken: string }
 let admin: Ctx = { cookie: "", csrfToken: "" };
@@ -28,11 +31,18 @@ async function webhook(payload: any) {
   return fetch(`${BASE}/api/test/inbound-email`, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "vitest" }, body: JSON.stringify({ type: payload.type, ...(payload.data || {}), messageId: payload.data?.message_id }) });
 }
 
+/** Back to the built-in default: no saved org-wide policy (as on a new org). */
+async function clearOrgSlaPolicy() {
+  if (!orgIdP3) return;
+  await db.delete(supportSlaPolicies).where(and(eq(supportSlaPolicies.orgId, orgIdP3), isNull(supportSlaPolicies.clientId)));
+}
+
 describe("support phase 3: service levels, persisted notifications, email-to-case", () => {
   it("setup", async () => {
     admin = await login("admin.test@cwpro.dev", "admin123");
     orgIdP3 = (await (await api("GET", "/api/auth/me", admin)).json()).orgId;
     expect(orgIdP3).toBeTruthy();
+    await clearOrgSlaPolicy(); // a run that died before its cleanup leaves one
     team = await login("team.test@cwpro.dev", "team123");
     teamUserId = (await (await api("GET", "/api/auth/me", team)).json()).id;
     const c = await api("POST", "/api/clients", admin, { name: `SLA Client ${stamp}` });
@@ -140,7 +150,7 @@ describe("support phase 3: service levels, persisted notifications, email-to-cas
   });
 
   afterAll(async () => {
-    await api("PUT", "/api/support/sla", admin, { firstResponseHours: 8, resolutionHours: 24, businessHoursOnly: true, businessStartHour: 9, businessEndHour: 17, timezone: "America/New_York" }).catch(() => {});
+    await clearOrgSlaPolicy();
     const list = await (await api("GET", `/api/support/cases?view=all&clientId=${clientId}`, admin)).json().catch(() => []);
     for (const r of Array.isArray(list) ? list : []) await api("DELETE", `/api/support/cases/${r.id}`, admin).catch(() => {});
     if (contactId) await api("DELETE", `/api/clients/${clientId}/contacts/${contactId}`, admin).catch(() => {});

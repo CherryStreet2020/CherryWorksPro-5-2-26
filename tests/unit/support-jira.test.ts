@@ -2,9 +2,11 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import http from "http";
 import type { AddressInfo } from "net";
 import { TEST_BASE as BASE } from "../helpers/base";
+import { uniqueCasePrefix } from "../helpers/case-prefix";
 import { adfToText, shapeIssue } from "../../server/support-jira";
 
 const stamp = Date.now();
+const KEY = uniqueCasePrefix();
 interface Ctx { cookie: string; csrfToken: string }
 let admin: Ctx = { cookie: "", csrfToken: "" };
 let clientId = "";
@@ -15,7 +17,7 @@ let lateAttachment = false; // when set, the resolved issue ZJR-2 carries an att
 
 const ADF = (text: string) => ({ type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const issue = (n: number, extra: any = {}) => ({
-  key: `ZJR-${n}`,
+  key: `${KEY}-${n}`,
   fields: {
     summary: `Issue ${n}`, description: ADF(`Body of ${n}`), status: { name: n % 2 ? "Waiting for support" : "Resolved", statusCategory: { key: n % 2 ? "new" : "done" } },
     created: `2026-0${(n % 8) + 1}-10T09:00:00.000-0400`, updated: `2026-08-20T09:00:00.000-0400`, resolutiondate: n % 2 ? null : "2026-08-21T09:00:00.000-0400",
@@ -55,7 +57,7 @@ describe("Jira fetcher", () => {
     await new Promise<void>(r => fake.listen(0, "127.0.0.1", () => r()));
     fakeUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
     admin = await login("admin.test@cwpro.dev", "admin123");
-    const c = await api("POST", "/api/clients", admin, { name: `ZJR Jira Client ${stamp}` });
+    const c = await api("POST", "/api/clients", admin, { name: `${KEY} Jira Client ${stamp}` });
     clientId = (await c.json()).id;
   });
 
@@ -66,7 +68,7 @@ describe("Jira fetcher", () => {
 
   it("shapes an issue with comments and transitions", () => {
     const s = shapeIssue(issue(5), []);
-    expect(s.key).toBe("ZJR-5");
+    expect(s.key).toBe(`${KEY}-5`);
     expect(s.description).toBe("Body of 5");
     expect(s.requestType).toBe("ERP Support Requests");
     expect(s.reporterIsAgent).toBe(false);
@@ -74,32 +76,32 @@ describe("Jira fetcher", () => {
   });
 
   it("jira-test connects with Basic auth and counts issues across pages", async () => {
-    const res = await api("POST", "/api/support/import/jira-test", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: "ZJR" });
+    const res = await api("POST", "/api/support/import/jira-test", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: KEY });
     expect(res.ok, await res.clone().text()).toBe(true);
     const r = await res.json();
     expect(r.connectedAs).toBe("Dean Dunagan");
     expect(r.issues).toBe(3);
-    expect(r.lastKey).toBe("ZJR-3");
+    expect(r.lastKey).toBe(`${KEY}-3`);
     expect(authSeen.startsWith("Basic ")).toBe(true);
     expect(Buffer.from(authSeen.slice(6), "base64").toString()).toBe("dean@example.com:tok_12345678");
   });
 
   it("jira-fetch pulls, imports, and reports", async () => {
-    const dry = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: "ZJR", clientId, dryRun: true })).json();
+    const dry = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: KEY, clientId, dryRun: true })).json();
     expect(dry.pulled).toBe(3);
     expect(dry.imported).toBe(3);
-    const real = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: "ZJR", clientId })).json();
+    const real = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: KEY, clientId })).json();
     expect(real.imported).toBe(3);
     expect(real.nextCaseNumber).toBe(4);
     expect(real.attachmentsImported).toBe(1);
     expect(real.attachmentErrors).toEqual([]);
     const list = await (await api("GET", `/api/support/cases?view=all&clientId=${clientId}`, admin)).json();
-    expect(list.map((r: any) => r.caseKey).sort()).toEqual(["ZJR-1", "ZJR-2", "ZJR-3"]);
-    const d = await (await api("GET", `/api/support/cases/${list.find((r: any) => r.caseKey === "ZJR-2").id}`, admin)).json();
+    expect(list.map((r: any) => r.caseKey).sort()).toEqual([`${KEY}-1`, `${KEY}-2`, `${KEY}-3`]);
+    const d = await (await api("GET", `/api/support/cases/${list.find((r: any) => r.caseKey === `${KEY}-2`).id}`, admin)).json();
     expect(d.status).toBe("RESOLVED");
     expect(d.messages.map((m: any) => m.visibility)).toEqual(["CUSTOMER", "INTERNAL"]);
     expect(d.typeName).toBe("ERP Support Request");
-    const one = await (await api("GET", `/api/support/cases/${list.find((r: any) => r.caseKey === "ZJR-1").id}`, admin)).json();
+    const one = await (await api("GET", `/api/support/cases/${list.find((r: any) => r.caseKey === `${KEY}-1`).id}`, admin)).json();
     expect(one.attachments.length).toBe(1);
     expect(one.attachments[0].filename).toBe("shot.png");
     expect(one.attachments[0].source).toBe("IMPORT");
@@ -107,36 +109,36 @@ describe("Jira fetcher", () => {
     expect(await bytes.text()).toBe("PNG!");
 
     // Re-running with attachments for existing open cases adds nothing new (dedup by Jira attachment id).
-    const again = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: "ZJR", clientId, attachmentsForExisting: "open" })).json();
+    const again = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: KEY, clientId, attachmentsForExisting: "open" })).json();
     expect(again.imported).toBe(0);
     expect(again.attachmentsImported).toBe(0);
 
     // A file added later to the RESOLVED issue: the default ("open") run leaves it in Jira,
     // the final "all" run (before the Jira site is shut down) copies it.
     lateAttachment = true;
-    const openOnly = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: "ZJR", clientId, attachmentsForExisting: "open" })).json();
+    const openOnly = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: KEY, clientId, attachmentsForExisting: "open" })).json();
     expect(openOnly.attachmentsImported).toBe(0);
-    const all = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: "ZJR", clientId, attachmentsForExisting: "all" })).json();
+    const all = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: KEY, clientId, attachmentsForExisting: "all" })).json();
     expect(all.imported).toBe(0);
     expect(all.attachmentsImported).toBe(1);
     expect(all.attachmentErrors).toEqual([]);
-    const closed = await (await api("GET", `/api/support/cases/${list.find((r: any) => r.caseKey === "ZJR-2").id}`, admin)).json();
+    const closed = await (await api("GET", `/api/support/cases/${list.find((r: any) => r.caseKey === `${KEY}-2`).id}`, admin)).json();
     expect(closed.attachments.map((a: any) => a.filename)).toEqual(["closed.pdf"]);
     // Idempotent: the same file is not copied twice.
-    const allAgain = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: "ZJR", clientId, attachmentsForExisting: "all" })).json();
+    const allAgain = await (await api("POST", "/api/support/import/jira-fetch", admin, { baseUrl: fakeUrl, email: "dean@example.com", apiToken: "tok_12345678", projectKey: KEY, clientId, attachmentsForExisting: "all" })).json();
     expect(allAgain.attachmentsImported).toBe(0);
     lateAttachment = false; // keep later tests order-independent
   });
 
   it("refuses bad credentials cleanly", async () => {
-    const res = await api("POST", "/api/support/import/jira-test", admin, { baseUrl: fakeUrl + "/missing", email: "dean@example.com", apiToken: "tok_12345678", projectKey: "ZJR" });
+    const res = await api("POST", "/api/support/import/jira-test", admin, { baseUrl: fakeUrl + "/missing", email: "dean@example.com", apiToken: "tok_12345678", projectKey: KEY });
     expect(res.status).toBe(400);
     const msg = (await res.json()).message;
     expect(msg).toBe("Jira 404 on /rest/api/3/myself");
   });
 
   it("refuses a non-Atlassian host outside the test env (schema guard exists)", async () => {
-    const bad = await api("POST", "/api/support/import/jira-test", admin, { baseUrl: "not a url", email: "dean@example.com", apiToken: "tok_12345678", projectKey: "ZJR" });
+    const bad = await api("POST", "/api/support/import/jira-test", admin, { baseUrl: "not a url", email: "dean@example.com", apiToken: "tok_12345678", projectKey: KEY });
     expect(bad.status).toBe(400);
   });
 

@@ -22,7 +22,11 @@ export type LifecycleStage =
   | "sql"
   | "opportunity"
   | "customer"
-  | "evangelist";
+  | "evangelist"
+  // marketing_prospect_lifecycle_stage values beyond the original six.
+  | "converted"
+  | "lost"
+  | "nurture";
 
 const STAGES: Record<
   LifecycleStage,
@@ -34,6 +38,9 @@ const STAGES: Record<
   opportunity: { label: "Opportunity", from: "var(--stage-opportunity-from)", to: "var(--stage-opportunity-to)", text: "var(--stage-opportunity-text)" },
   customer:    { label: "Customer",    from: "var(--stage-customer-from)",    to: "var(--stage-customer-to)",    text: "var(--stage-customer-text)" },
   evangelist:  { label: "Evangelist",  from: "var(--stage-evangelist-from)",  to: "var(--stage-evangelist-to)",  text: "var(--stage-evangelist-text)" },
+  converted:   { label: "Converted",   from: "var(--stage-customer-from)",    to: "var(--stage-customer-to)",    text: "var(--stage-customer-text)" },
+  lost:        { label: "Lost",        from: "var(--stage-lead-from)",        to: "var(--stage-lead-to)",        text: "var(--stage-lead-text)" },
+  nurture:     { label: "Nurture",     from: "var(--stage-evangelist-from)",  to: "var(--stage-evangelist-to)",  text: "var(--stage-evangelist-text)" },
 };
 
 export interface StatusRibbonProps {

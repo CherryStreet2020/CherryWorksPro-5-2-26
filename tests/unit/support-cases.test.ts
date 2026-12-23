@@ -1,5 +1,8 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { TEST_BASE as BASE } from "../helpers/base";
+import { uniqueCasePrefix } from "../helpers/case-prefix";
+
+const PREFIX = uniqueCasePrefix();
 
 interface Ctx { cookie: string; csrfToken: string }
 let admin: Ctx = { cookie: "", csrfToken: "" };
@@ -38,7 +41,7 @@ async function login(email: string, password: string): Promise<Ctx> {
 describe("support cases: keys, lifecycle, messages, and hours", () => {
   it("setup: two clients with a project each", async () => {
     admin = await login("admin.test@cwpro.dev", "admin123");
-    const c1 = await api("POST", "/api/clients", admin, { name: `ABS Machining, Inc ${Date.now()}` });
+    const c1 = await api("POST", "/api/clients", admin, { name: `${PREFIX} Machining, Inc ${Date.now()}` });
     expect(c1.ok).toBe(true);
     clientId = (await c1.json()).id;
     const c2 = await api("POST", "/api/clients", admin, { name: `Other Client ${Date.now()}` });
@@ -63,7 +66,7 @@ describe("support cases: keys, lifecycle, messages, and hours", () => {
     typeId = types.find((t: any) => t.name === "Customization Request").id;
   });
 
-  it("mints ABS-1 from the client name, then ABS-2", async () => {
+  it("mints <prefix>-1 from the client name, then <prefix>-2", async () => {
     const res = await api("POST", "/api/support/cases", admin, {
       clientId, projectId, typeId, subject: "PO not showing in Purchase Activity", description: "See screenshot",
       requesterName: "Ronald Ndanga", requesterEmail: "ronald@example.com",
@@ -72,24 +75,24 @@ describe("support cases: keys, lifecycle, messages, and hours", () => {
     const row = await res.json();
     caseId = row.id;
     caseKey = row.caseKey;
-    expect(caseKey).toBe("ABS-1");
+    expect(caseKey).toBe(`${PREFIX}-1`);
     expect(row.status).toBe("NEW");
     expect(row.priority).toBe("MEDIUM");
 
     const res2 = await api("POST", "/api/support/cases", admin, { clientId, subject: "Second case" });
     expect(res2.status).toBe(201);
-    expect((await res2.json()).caseKey).toBe("ABS-2");
+    expect((await res2.json()).caseKey).toBe(`${PREFIX}-2`);
   });
 
   it("gives a second client with the same derived prefix a distinct one", async () => {
-    const c3 = await api("POST", "/api/clients", admin, { name: `ABS Tooling ${Date.now()}` });
+    const c3 = await api("POST", "/api/clients", admin, { name: `${PREFIX} Tooling ${Date.now()}` });
     expect(c3.ok).toBe(true);
     const thirdId = (await c3.json()).id;
     const res = await api("POST", "/api/support/cases", admin, { clientId: thirdId, subject: "Same initials, different client" });
     expect(res.status).toBe(201);
     const row = await res.json();
-    expect(row.caseKey).toBe("ABS2-1");
-    const clash = await api("PATCH", `/api/support/clients/${thirdId}/settings`, admin, { caseKeyPrefix: "ABS" });
+    expect(row.caseKey).toBe(`${PREFIX}2-1`);
+    const clash = await api("PATCH", `/api/support/clients/${thirdId}/settings`, admin, { caseKeyPrefix: PREFIX });
     expect(clash.status).toBe(400);
     expect((await clash.json()).message).toMatch(/already used/i);
     await api("DELETE", `/api/support/cases/${row.id}`, admin);
@@ -97,11 +100,11 @@ describe("support cases: keys, lifecycle, messages, and hours", () => {
   });
 
   it("respects an explicit prefix and next number (Jira continuation)", async () => {
-    const set = await api("PATCH", `/api/support/clients/${clientId}/settings`, admin, { caseKeyPrefix: "ABS", nextCaseNumber: 158 });
+    const set = await api("PATCH", `/api/support/clients/${clientId}/settings`, admin, { caseKeyPrefix: PREFIX, nextCaseNumber: 158 });
     expect(set.ok).toBe(true);
     const res = await api("POST", "/api/support/cases", admin, { clientId, subject: "Continues Jira numbering" });
     expect(res.status).toBe(201);
-    expect((await res.json()).caseKey).toBe("ABS-158");
+    expect((await res.json()).caseKey).toBe(`${PREFIX}-158`);
     const bad = await api("PATCH", `/api/support/clients/${clientId}/settings`, admin, { caseKeyPrefix: "abs" });
     expect(bad.status).toBe(400);
   });
@@ -113,7 +116,7 @@ describe("support cases: keys, lifecycle, messages, and hours", () => {
   });
 
   it("lists the case in the open view and the summary counts it", async () => {
-    const list = await api("GET", "/api/support/cases?view=open&q=ABS-1", admin);
+    const list = await api("GET", `/api/support/cases?view=open&q=${PREFIX}-1`, admin);
     expect(list.ok).toBe(true);
     const rows = await list.json();
     expect(rows.some((r: any) => r.id === caseId)).toBe(true);
@@ -201,7 +204,7 @@ describe("support cases: keys, lifecycle, messages, and hours", () => {
   });
 
   it("links time entries to the case and totals them; refuses a project from another client", async () => {
-    const ok = await api("POST", "/api/time-entries", admin, { projectId, date: new Date().toISOString().slice(0, 10), minutes: 90, billable: true, notes: "ABS-1 - fixed the PO column", supportCaseId: caseId });
+    const ok = await api("POST", "/api/time-entries", admin, { projectId, date: new Date().toISOString().slice(0, 10), minutes: 90, billable: true, notes: `${PREFIX}-1 - fixed the PO column`, supportCaseId: caseId });
     expect(ok.status).toBe(200);
     const e1 = await ok.json();
     timeEntryIds.push(e1.id);
@@ -221,7 +224,7 @@ describe("support cases: keys, lifecycle, messages, and hours", () => {
     expect(time.totals.unbilledMinutes).toBe(90);
     expect(time.totals.invoicedMinutes).toBe(0);
 
-    const list = await (await api("GET", "/api/support/cases?view=all&q=ABS-1", admin)).json();
+    const list = await (await api("GET", `/api/support/cases?view=all&q=${PREFIX}-1`, admin)).json();
     const row = list.find((r: any) => r.id === caseId);
     expect(row.minutesLogged).toBe(120);
 

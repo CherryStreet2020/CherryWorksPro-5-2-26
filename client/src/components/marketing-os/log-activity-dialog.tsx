@@ -55,11 +55,13 @@ export function LogActivityDialog({
   const [duration, setDuration] = useState<string>("");
   const [outcome, setOutcome] = useState("");
   const [notes, setNotes] = useState("");
+  // "When it happened", as a datetime-local string. Empty means now.
+  const [when, setWhen] = useState("");
   const [busy, setBusy] = useState(false);
 
   const reset = () => {
     setType("note"); setBody(""); setSubject("");
-    setDuration(""); setOutcome(""); setNotes("");
+    setDuration(""); setOutcome(""); setNotes(""); setWhen("");
   };
 
   const close = (o: boolean) => {
@@ -113,15 +115,28 @@ export function LogActivityDialog({
       toast({ title: "Please fill in the required fields", variant: "destructive" });
       return;
     }
+    let occurredAt: string | undefined;
+    if (when) {
+      const t = new Date(when);
+      if (Number.isNaN(t.getTime())) {
+        toast({ title: "That date isn't valid", variant: "destructive" });
+        return;
+      }
+      if (t.getTime() > Date.now() + 5 * 60 * 1000) {
+        toast({ title: "The date can't be in the future", variant: "destructive" });
+        return;
+      }
+      occurredAt = t.toISOString();
+    }
     setBusy(true);
     try {
       await apiRequest("POST", "/api/marketing/activities", {
-        prospectId, brandId, type, payload,
+        prospectId, brandId, type, payload, ...(occurredAt ? { occurredAt } : {}),
       });
-      // Invalidate both the per-prospect timeline and the firehose so
+      // Invalidate both the per-contact timeline and the firehose so
       // either caller sees the new row immediately.
       await queryClient.invalidateQueries({
-        queryKey: ["/api/marketing/prospects", prospectId, "activities"],
+        queryKey: ["/api/marketing/contacts", prospectId, "activities"],
       });
       await queryClient.invalidateQueries({ queryKey: ["/api/marketing/activities"] });
       // The brand list's "Last sent" chip is derived from email_sent /
@@ -167,6 +182,19 @@ export function LogActivityDialog({
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          <div>
+            <Label htmlFor="log-when">When</Label>
+            <Input
+              id="log-when"
+              type="datetime-local"
+              value={when}
+              max={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
+              onChange={(e) => setWhen(e.target.value)}
+              data-testid="input-activity-when"
+            />
+            <p className="text-xs mt-1" style={{ color: "var(--lux-text-muted)" }}>Leave blank for now.</p>
           </div>
 
           {type === "note" && (

@@ -71,7 +71,9 @@ export default function CampaignDetailPage() {
         {campaign.subject}
       </div>
       <div className="text-xs mb-4" data-testid="text-campaign-detail-status">
-        {campaign.sentAt ? `Sent ${new Date(campaign.sentAt as unknown as string).toISOString()}` : "Not sent"}
+        {campaign.sentAt
+          ? `Sent ${new Date(campaign.sentAt as unknown as string).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
+          : "Not sent"}
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-2" data-testid="row-campaign-metrics">

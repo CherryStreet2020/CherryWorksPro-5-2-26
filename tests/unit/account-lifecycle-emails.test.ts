@@ -1,4 +1,11 @@
 import { describe, it, expect } from "vitest";
+
+// Hermetic against a developer shell (CI sets none of these): capture mode
+// diverts a send before the mocked transport sees it, and a local base URL
+// changes the brand-logo URL baked into the snapshots.
+delete process.env.EMAIL_CAPTURE_DIR;
+delete process.env.APP_BASE_URL;
+delete process.env.BASE_URL;
 import { emailDetailCard, emailKeyValue } from "../../server/email";
 import {
   buildAccountDeletionScheduledEmailHtml,

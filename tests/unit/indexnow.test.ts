@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import express, { type Express } from "express";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import path from "node:path";
@@ -16,6 +16,11 @@ import { BASE_URL, sitemapPaths } from "@shared/seo-routes";
 import { registerSeoRoutes } from "../../server/seo-meta";
 
 const run = promisify(execFile);
+
+// The script runs in the Linux deploy job, which has bash, curl and jq. A
+// machine without jq (stock Windows) cannot run it at all, so its tests skip
+// there instead of failing on a missing tool. The key tests still run.
+const HAS_JQ = spawnSync("bash", ["-c", "command -v jq"], { stdio: "ignore" }).status === 0;
 const REPO = path.resolve(__dirname, "../..");
 const SCRIPT = path.join(REPO, "scripts/indexnow-ping.sh");
 
@@ -69,7 +74,7 @@ describe("IndexNow key", () => {
   });
 });
 
-describe("scripts/indexnow-ping.sh", () => {
+describe.skipIf(!HAS_JQ)("scripts/indexnow-ping.sh", () => {
   it("submits every sitemap URL the real routes serve, for the canonical host", async () => {
     const app = express();
     registerSeoRoutes(app);

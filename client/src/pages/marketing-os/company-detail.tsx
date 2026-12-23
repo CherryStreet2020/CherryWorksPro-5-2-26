@@ -28,26 +28,22 @@ import {
 import { PremiumDialog } from "@/components/marketing-os/premium/premium-dialog";
 import { MetricCard } from "@/components/marketing-os/premium/metric-card";
 import { AvatarStack } from "@/components/marketing-os/premium/avatar-stack";
-import {
-  StatusRibbon,
-  type LifecycleStage,
-} from "@/components/marketing-os/premium/status-ribbon";
-import type { Company, ClientContact, ContactActivity } from "@shared/schema";
+import { StatusRibbon } from "@/components/marketing-os/premium/status-ribbon";
+import type { MarketingCompany, MarketingProspect, ContactActivity } from "@shared/schema";
+import { isProspectLifecycleStage, lifecycleLabel } from "@/lib/marketing-lifecycle";
+import { ACTIVITY_TYPE_LABELS } from "@/lib/marketing-activity-types";
+import { activityDetails } from "@/lib/marketing-activity-details";
 
-const RIBBON_STAGES = new Set<LifecycleStage>([
-  "lead", "mql", "sql", "opportunity", "customer", "evangelist",
-]);
+type CompanyActivity = ContactActivity & { contactName: string | null };
 
-type CompanyActivity = ContactActivity & { contactName?: string | null; firstName?: string | null; lastName?: string | null };
-
-type CompanyWithCount = Company & { contactsCount: number };
+type CompanyWithCount = MarketingCompany & { contactsCount: number };
 
 const editSchema = z.object({
   name: z.string().min(1, "Name is required"),
   domain: z.string().optional().nullable(),
   industry: z.string().optional().nullable(),
-  sizeBand: z.string().optional().nullable(),
-  notes: z.string().optional().nullable(),
+  sizeBucket: z.string().optional().nullable(),
+  description: z.string().optional().nullable(),
   linkedinUrl: z.string().url().optional().or(z.literal("")).nullable(),
 });
 type EditValues = z.infer<typeof editSchema>;
@@ -72,14 +68,14 @@ export default function CompanyDetailPage() {
     },
   });
 
-  const { data: contacts = [] } = useQuery<ClientContact[]>({
+  const { data: contacts = [] } = useQuery<MarketingProspect[]>({
     queryKey: ["/api/marketing/companies", id, "contacts"],
     enabled: flagOn && !!id,
     queryFn: async () => {
       const res = await fetch(`/api/marketing/companies/${id}/contacts`, { credentials: "include" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      return json.rows as ClientContact[];
+      return (Array.isArray(json) ? json : json.rows) as MarketingProspect[];
     },
   });
 
@@ -147,8 +143,7 @@ export default function CompanyDetailPage() {
                   </span>
                 )}
                 {company.industry && <span data-testid="text-industry">{company.industry}</span>}
-                {company.sizeBand && <span data-testid="text-size">{company.sizeBand}</span>}
-                <span data-testid="text-source">Source: {company.source ?? "manual"}</span>
+                {company.sizeBucket && <span data-testid="text-size">{company.sizeBucket}</span>}
                 <span data-testid="text-contacts-count">{company.contactsCount} contact{company.contactsCount === 1 ? "" : "s"}</span>
               </div>
               {contacts.length > 0 && (
@@ -161,8 +156,8 @@ export default function CompanyDetailPage() {
                   />
                 </div>
               )}
-              {company.notes && (
-                <p className="mt-3 text-sm whitespace-pre-wrap" style={{ color: "var(--lux-text)" }} data-testid="text-notes">{company.notes}</p>
+              {company.description && (
+                <p className="mt-3 text-sm whitespace-pre-wrap" style={{ color: "var(--lux-text)" }} data-testid="text-notes">{company.description}</p>
               )}
             </div>
             <div className="flex gap-2">
@@ -183,7 +178,10 @@ export default function CompanyDetailPage() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4" data-testid="row-company-metrics">
         <MetricCard label="Linked contacts" value={company.contactsCount} />
         <MetricCard label="Activities" value={activities.length} />
-        <MetricCard label="Source" value={company.source ?? "manual"} />
+        <MetricCard
+          label="Last activity"
+          value={activities[0] ? new Date(activities[0].occurredAt ?? activities[0].createdAt).toLocaleDateString() : "—"}
+        />
       </div>
 
       {/* Linked contacts */}
@@ -217,10 +215,10 @@ export default function CompanyDetailPage() {
                     <td className="px-2 py-2" style={{ color: "var(--lux-text-muted)" }}>{c.email || "—"}</td>
                     <td className="px-2 py-2" style={{ color: "var(--lux-text-muted)" }}>{c.title || "—"}</td>
                     <td className="px-2 py-2">
-                      {c.lifecycleStage && RIBBON_STAGES.has(c.lifecycleStage as LifecycleStage) ? (
-                        <StatusRibbon stage={c.lifecycleStage as LifecycleStage} />
+                      {isProspectLifecycleStage(c.lifecycleStage) ? (
+                        <StatusRibbon stage={c.lifecycleStage} />
                       ) : (
-                        <span style={{ color: "var(--lux-text-muted)" }}>{c.lifecycleStage || "—"}</span>
+                        <span style={{ color: "var(--lux-text-muted)" }}>{lifecycleLabel(c.lifecycleStage)}</span>
                       )}
                     </td>
                   </tr>
@@ -243,23 +241,40 @@ export default function CompanyDetailPage() {
             </p>
           ) : (
             <ul className="space-y-2">
-              {activities.map((a) => (
-                <li key={a.id} className="text-sm flex items-start gap-3 py-2" style={{ borderBottom: "1px solid var(--lux-border)" }} data-testid={`activity-${a.id}`}>
-                  <span className="text-xs px-2 py-0.5 rounded" style={{ background: "var(--lux-bg)", border: "1px solid var(--lux-border)", color: "var(--lux-text-muted)" }}>
-                    {a.type}
-                  </span>
-                  <div className="flex-1">
-                    {!!a.payload && typeof a.payload === "object" ? (
-                      <pre className="text-xs whitespace-pre-wrap" style={{ color: "var(--lux-text-muted)" }}>
-                        {JSON.stringify(a.payload as any, null, 2)}
-                      </pre>
-                    ) : null}
-                  </div>
-                  <span className="text-xs whitespace-nowrap" style={{ color: "var(--lux-text-muted)" }}>
-                    {a.createdAt ? new Date(a.createdAt).toLocaleString() : ""}
-                  </span>
-                </li>
-              ))}
+              {activities.map((a) => {
+                const meta = ACTIVITY_TYPE_LABELS[a.type];
+                const Icon = meta?.icon ?? Activity;
+                const details = activityDetails(a.type, a.payload as Record<string, unknown>);
+                const when = new Date(a.occurredAt ?? a.createdAt);
+                return (
+                  <li key={a.id} className="text-sm flex items-start gap-3 py-2" style={{ borderBottom: "1px solid var(--lux-border)" }} data-testid={`activity-${a.id}`}>
+                    <Icon className="w-4 h-4 mt-0.5 shrink-0" style={{ color: "var(--lux-text-muted)" }} />
+                    <div className="flex-1 min-w-0">
+                      <div style={{ color: "var(--lux-text)" }}>
+                        <span className="font-medium">{meta?.label ?? a.type}</span>
+                        {a.contactName && a.prospectId && (
+                          <>
+                            {" · "}
+                            <Link href={`/marketing/contacts/${a.prospectId}`} className="hover:underline">{a.contactName}</Link>
+                          </>
+                        )}
+                      </div>
+                      {details.length > 0 && (
+                        <div className="text-xs mt-0.5 truncate" style={{ color: "var(--lux-text-muted)" }}>
+                          {details.map((d) => `${d.label}: ${d.value}`).join(" · ")}
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      className="text-xs whitespace-nowrap"
+                      style={{ color: "var(--lux-text-muted)" }}
+                      title={when.toLocaleString()}
+                    >
+                      {when.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </CardContent>
@@ -272,7 +287,7 @@ export default function CompanyDetailPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this company?</AlertDialogTitle>
             <AlertDialogDescription>
-              The company will be soft-deleted. Linked contacts will have their company link cleared (ON DELETE SET NULL).
+              The company moves to Deleted. Its contacts stay, still linked to it, and you can find it again with Show: Deleted.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -287,7 +302,7 @@ export default function CompanyDetailPage() {
 
 function EditCompanyDialog({
   open, onOpenChange, company,
-}: { open: boolean; onOpenChange: (o: boolean) => void; company: Company }) {
+}: { open: boolean; onOpenChange: (o: boolean) => void; company: MarketingCompany }) {
   const { toast } = useToast();
   const form = useForm<EditValues>({
     resolver: zodResolver(editSchema),
@@ -295,8 +310,8 @@ function EditCompanyDialog({
       name: company.name,
       domain: company.domain ?? "",
       industry: company.industry ?? "",
-      sizeBand: company.sizeBand ?? "",
-      notes: company.notes ?? "",
+      sizeBucket: company.sizeBucket ?? "",
+      description: company.description ?? "",
       linkedinUrl: company.linkedinUrl ?? "",
     },
   });
@@ -307,8 +322,8 @@ function EditCompanyDialog({
         name: values.name,
         domain: values.domain || null,
         industry: values.industry || null,
-        sizeBand: values.sizeBand || null,
-        notes: values.notes || null,
+        sizeBucket: values.sizeBucket || null,
+        description: values.description || null,
         linkedinUrl: values.linkedinUrl || null,
       });
       await queryClient.invalidateQueries({ queryKey: ["/api/marketing/companies"] });
@@ -353,7 +368,7 @@ function EditCompanyDialog({
                   <FormMessage />
                 </FormItem>
               )} />
-              <FormField name="sizeBand" control={form.control} render={({ field }) => (
+              <FormField name="sizeBucket" control={form.control} render={({ field }) => (
                 <FormItem>
                   <FormLabel>Size</FormLabel>
                   <FormControl><Input {...field} value={field.value ?? ""} data-testid="input-edit-size" /></FormControl>
@@ -368,7 +383,7 @@ function EditCompanyDialog({
                 <FormMessage />
               </FormItem>
             )} />
-            <FormField name="notes" control={form.control} render={({ field }) => (
+            <FormField name="description" control={form.control} render={({ field }) => (
               <FormItem>
                 <FormLabel>Notes</FormLabel>
                 <FormControl><Textarea rows={3} {...field} value={field.value ?? ""} data-testid="input-edit-notes" /></FormControl>

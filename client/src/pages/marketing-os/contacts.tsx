@@ -20,7 +20,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   Plus, Search, X, Users, Trash2, ChevronRight, AlertTriangle, Upload,
   Tag as TagIcon, Bookmark, Layers, UserPlus, BookmarkPlus,
@@ -31,22 +31,14 @@ import {
 } from "@/components/ui/popover";
 import { MarketingOsTabs } from "@/components/marketing-os/marketing-os-tabs";
 import { BrandBadge } from "@/components/marketing-os/brand-badge";
-import {
-  StatusRibbon,
-  type LifecycleStage,
-} from "@/components/marketing-os/premium/status-ribbon";
+import { StatusRibbon } from "@/components/marketing-os/premium/status-ribbon";
 import { FreshnessDot } from "@/components/marketing-os/premium/freshness-dot";
 
-// Sprint 2m: stages we render as a premium gradient `StatusRibbon`. Any
-// row whose lifecycle_stage falls outside this set falls back to plain
-// text so we don't crash on legacy values.
-const RIBBON_STAGES = new Set<LifecycleStage>([
-  "lead", "mql", "sql", "opportunity", "customer", "evangelist",
-]);
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useBrand } from "@/hooks/useBrand";
 import { isMarketingOsEnabled } from "@/lib/featureFlags";
+import { batches, without } from "@/lib/batches";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,27 +47,18 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import type { ClientContact, ContactTag, ContactSegment, Brand } from "@shared/schema";
+import type { MarketingProspect, ContactTag, ContactSegment, Brand } from "@shared/schema";
+import {
+  PROSPECT_LIFECYCLE_STAGES as LIFECYCLE_STAGES,
+  isProspectLifecycleStage,
+  lifecycleLabel,
+} from "@/lib/marketing-lifecycle";
 
-type ContactWithTags = ClientContact & { tags: ContactTag[] };
+// GET /api/marketing/contacts returns prospect rows with the linked
+// company's name and the prospect's tags attached.
+type ContactWithTags = MarketingProspect & { tags: ContactTag[]; companyName: string | null };
 type TagWithCounts = ContactTag & { contactCount: number; lastUsedAt: string | null };
 type SegmentWithCount = ContactSegment & { contactCount: number };
-
-const LIFECYCLE_STAGES = [
-  { value: "lead",         label: "Lead" },
-  { value: "mql",          label: "MQL" },
-  { value: "sql",          label: "SQL" },
-  { value: "opportunity",  label: "Opportunity" },
-  { value: "customer",     label: "Customer" },
-  { value: "evangelist",   label: "Evangelist" },
-];
-
-const LEAD_STATUSES = [
-  { value: "new",         label: "New" },
-  { value: "contacted",   label: "Contacted" },
-  { value: "qualified",   label: "Qualified" },
-  { value: "unqualified", label: "Unqualified" },
-];
 
 function fullName(c: ContactWithTags): string {
   return `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || "(unnamed)";
@@ -93,10 +76,9 @@ export default function ContactsListPage() {
   const [, setLocation] = useLocation();
 
   // ── filter state ──────────────────────────────────────────────────────
-  const [searchTerm, setSearchTerm]       = useState("");
+  // The URL carries the search (below), so a refresh or Back keeps it.
+  const [searchTerm, setSearchTerm]       = useState(() => params.get("search") ?? "");
   const [lifecycleStage, setLifecycleStage] = useState<string>("all");
-  const [leadStatus, setLeadStatus]       = useState<string>("all");
-  const [sourceFilter, setSourceFilter]   = useState<string>("");
   const [selected, setSelected]           = useState<Set<string>>(new Set());
   // Sprint 2d: tag filter is multi-select with AND/intersection semantics
   // (a contact must carry every selected tag).
@@ -105,17 +87,21 @@ export default function ContactsListPage() {
   const [segmentId, setSegmentId]         = useState<string | null>(urlSegmentId);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
 
-  // Cursor-pagination via offset+limit. Fetched pages are concatenated; each
-  // change to filters resets `pages` to [0].
+  // Offset paging: each "Load more" fetches the next PAGE_SIZE rows. The
+  // query key holds every filter, so changing one starts again at page 1.
   const PAGE_SIZE = 50;
-  const [pages, setPages] = useState<number>(1);
+  // Server caps: contacts.ts bulk-update; tags.ts bulk-tag (contacts, and
+  // contacts × tags, per request).
+  const BULK_UPDATE_MAX = 1000;
+  const BULK_TAG_MAX = 200;
+  const BULK_TAG_PAIRS_MAX = 1000;
 
   const brandId = activeBrand?.id ?? null;
 
-  // Reset page count when filters change.
+  // Selection only covers rows on screen; drop it when the filters change.
   useEffect(() => {
-    setPages(1);
-  }, [brandId, lifecycleStage, leadStatus, sourceFilter, searchTerm, clientIdFilter, tagFilterIds]);
+    setSelected(new Set());
+  }, [brandId, lifecycleStage, searchTerm, clientIdFilter, tagFilterIds]);
 
   // Reset tag filter + segment when active brand changes (both are brand-scoped).
   // The segment-load path may force-switch the active brand; in that case we
@@ -241,38 +227,45 @@ export default function ContactsListPage() {
     },
   });
 
-  const { data: contacts = [], isLoading } = useQuery<ContactWithTags[]>({
+  const contactsQuery = useInfiniteQuery<{ rows: ContactWithTags[]; total: number }>({
     queryKey: [
       "/api/marketing/contacts",
       brandId,
       lifecycleStage,
-      leadStatus,
-      sourceFilter,
       searchTerm,
       clientIdFilter,
       tagFilterIds.join(","),
-      pages,
     ],
     enabled: flagOn,
-    queryFn: async () => {
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
       const sp = new URLSearchParams();
       if (brandId)                       sp.set("brandId", brandId);
       if (lifecycleStage && lifecycleStage !== "all") sp.set("lifecycleStage", lifecycleStage);
-      if (leadStatus && leadStatus !== "all")         sp.set("leadStatus", leadStatus);
-      if (sourceFilter.trim())            sp.set("source", sourceFilter.trim());
       if (searchTerm.trim())              sp.set("search", searchTerm.trim());
       if (clientIdFilter)                 sp.set("clientId", clientIdFilter);
       if (tagFilterIds.length > 0)        sp.set("tagIds", tagFilterIds.join(","));
-      sp.set("limit", String(PAGE_SIZE * pages));
+      sp.set("limit", String(PAGE_SIZE));
+      sp.set("offset", String(pageParam));
       const res = await fetch(`/api/marketing/contacts?${sp.toString()}`, {
         credentials: "include",
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
+      const rows = (await res.json()) as ContactWithTags[];
+      const total = Number(res.headers.get("X-Total-Count") ?? rows.length);
+      return { rows, total };
+    },
+    getNextPageParam: (last, all) => {
+      const loaded = all.reduce((n, p) => n + p.rows.length, 0);
+      return last.rows.length === PAGE_SIZE && loaded < last.total ? loaded : undefined;
     },
   });
-
-  const hasMore = contacts.length === PAGE_SIZE * pages;
+  const contacts = useMemo(
+    () => contactsQuery.data?.pages.flatMap((p) => p.rows) ?? [],
+    [contactsQuery.data],
+  );
+  const totalContacts = contactsQuery.data?.pages[0]?.total ?? 0;
+  const isLoading = contactsQuery.isLoading;
 
   const allSelected = contacts.length > 0 && selected.size === contacts.length;
   const someSelected = selected.size > 0 && !allSelected;
@@ -291,7 +284,6 @@ export default function ContactsListPage() {
     if (segmentId) setSegmentId(null);
     setSearchTerm("");
     setLifecycleStage("all");
-    setLeadStatus("all");
     setTagFilterIds([]);
   };
 
@@ -300,43 +292,65 @@ export default function ContactsListPage() {
     setTagFilterIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   };
 
+  // The bulk endpoints cap a request, and "Load more" can select past the cap.
+  // Each batch that succeeds is taken off the selection as it is now, so what a
+  // failure leaves undone stays selected, but switching brand or filter meanwhile
+  // never brings back contacts that are no longer on screen.
+  const inBatches = async (size: number, send: (ids: string[]) => Promise<void>) => {
+    let done = 0;
+    let error: unknown = null;
+    for (const ids of batches(Array.from(selected), size)) {
+      try {
+        await send(ids);
+      } catch (e: unknown) {
+        error = e ?? new Error("Unknown error");
+        break;
+      }
+      setSelected((now) => without(now, ids));
+      done += ids.length;
+    }
+    return { done, error };
+  };
+  const bulkFailure = (verb: string, done: number, error: unknown) => {
+    const why = error instanceof Error ? error.message : "";
+    return done > 0 ? `${verb} ${done} before it stopped; the rest still need doing. ${why}` : why;
+  };
+
   const bulkTag = async (op: "assign" | "unassign", tagIds: string[]) => {
     if (selected.size === 0 || tagIds.length === 0 || !brandId) return;
-    try {
-      await apiRequest("POST", "/api/marketing/prospects/bulk-tag", {
-        prospectIds: Array.from(selected),
-        tagIds,
-        brandId,
-        op,
-      });
-      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/tags"] });
-      toast({
-        title: op === "assign"
-          ? `Tagged ${selected.size} contact(s)`
-          : `Untagged ${selected.size} contact(s)`,
-      });
-      setSelected(new Set());
-    } catch (e: unknown) {
-      toast({ title: "Bulk tag failed", description: e instanceof Error ? e.message : "", variant: "destructive" });
+    const verb = op === "assign" ? "Tagged" : "Untagged";
+    const size = Math.max(1, Math.min(BULK_TAG_MAX, Math.floor(BULK_TAG_PAIRS_MAX / tagIds.length)));
+    const { done, error } = await inBatches(size, async (prospectIds) => {
+      await apiRequest("POST", "/api/marketing/prospects/bulk-tag", { prospectIds, tagIds, brandId, op });
+    });
+    await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
+    await queryClient.invalidateQueries({ queryKey: ["/api/marketing/tags"] });
+    if (error) {
+      toast({ title: "Bulk tag failed", description: bulkFailure(verb, done, error), variant: "destructive" });
+    } else {
+      toast({ title: `${verb} ${done} contact(s)` });
     }
   };
 
   const bulkUpdate = async (patch: Record<string, any>, label: string) => {
     if (selected.size === 0) return;
-    try {
-      await apiRequest("POST", "/api/marketing/contacts/bulk-update", {
-        ids: Array.from(selected),
-        patch,
+    let updated = 0;
+    let skipped = 0;
+    const { done, error } = await inBatches(BULK_UPDATE_MAX, async (ids) => {
+      const res = await apiRequest("POST", "/api/marketing/contacts/bulk-update", { ids, patch });
+      const out = (await res.json()) as { updated: number; skipped: number };
+      updated += out.updated;
+      skipped += out.skipped;
+    });
+    await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
+    await queryClient.invalidateQueries({ queryKey: ["/api/brands"] });
+    if (error) {
+      toast({ title: "Bulk update failed", description: bulkFailure("Updated", done, error), variant: "destructive" });
+    } else {
+      toast({
+        title: `Updated ${updated} contact(s): ${label}`,
+        description: skipped > 0 ? `${skipped} already had that value or were deleted.` : undefined,
       });
-      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
-      // A bulk patch can soft-delete contacts (deletedAt), which moves the
-      // brand card's contactCount chip — refresh it.
-      await queryClient.invalidateQueries({ queryKey: ["/api/brands"] });
-      toast({ title: `Updated ${selected.size} contact(s): ${label}` });
-      setSelected(new Set());
-    } catch (e: unknown) {
-      toast({ title: "Bulk update failed", description: e instanceof Error ? e.message : "", variant: "destructive" });
     }
   };
 
@@ -500,19 +514,6 @@ export default function ContactsListPage() {
             </Select>
           </div>
 
-          <div className="min-w-[160px]">
-            <Label>Lead Status</Label>
-            <Select value={leadStatus} onValueChange={setLeadStatus}>
-              <SelectTrigger data-testid="select-lead-status"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
-                {LEAD_STATUSES.map((s) => (
-                  <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
           {(searchTerm || tagFilterIds.length > 0) && (
             <Button
               variant="outline"
@@ -526,7 +527,7 @@ export default function ContactsListPage() {
               {segmentId ? "Save as new segment" : "Save as segment"}
             </Button>
           )}
-          {(searchTerm || lifecycleStage !== "all" || leadStatus !== "all" || tagFilterIds.length > 0) && (
+          {(searchTerm || lifecycleStage !== "all" || tagFilterIds.length > 0) && (
             <Button
               variant="ghost"
               size="sm"
@@ -603,7 +604,7 @@ export default function ContactsListPage() {
             <span className="text-sm font-medium" style={{ color: "var(--lux-text)" }} data-testid="text-bulk-count">
               {selected.size} selected
             </span>
-            <Select onValueChange={(v) => bulkUpdate({ lifecycleStage: v }, `stage → ${v}`)}>
+            <Select value="" onValueChange={(v) => bulkUpdate({ lifecycleStage: v }, `stage → ${lifecycleLabel(v)}`)}>
               <SelectTrigger className="w-[180px]" data-testid="select-bulk-lifecycle">
                 <SelectValue placeholder="Set lifecycle…" />
               </SelectTrigger>
@@ -613,20 +614,14 @@ export default function ContactsListPage() {
                 ))}
               </SelectContent>
             </Select>
-            <Select onValueChange={(v) => bulkUpdate({ leadStatus: v }, `status → ${v}`)}>
-              <SelectTrigger className="w-[180px]" data-testid="select-bulk-lead-status">
-                <SelectValue placeholder="Set lead status…" />
-              </SelectTrigger>
-              <SelectContent>
-                {LEAD_STATUSES.map((s) => (
-                  <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => bulkUpdate({ unsubscribedAt: new Date().toISOString() }, "marked unsubscribed")}
+              onClick={() => {
+                if (window.confirm(`Mark ${selected.size} contact(s) unsubscribed? They will stop getting campaign and sequence email.`)) {
+                  void bulkUpdate({ unsubscribedAt: true }, "marked unsubscribed");
+                }
+              }}
               data-testid="button-bulk-unsubscribe"
             >
               Mark unsubscribed
@@ -686,18 +681,12 @@ export default function ContactsListPage() {
                   <th className="px-4 py-2 text-left font-medium" style={{ color: "var(--lux-text-muted)" }}>Email</th>
                   <th className="px-4 py-2 text-left font-medium" style={{ color: "var(--lux-text-muted)" }}>Company</th>
                   <th className="px-4 py-2 text-left font-medium" style={{ color: "var(--lux-text-muted)" }}>Lifecycle</th>
-                  <th className="px-4 py-2 text-left font-medium" style={{ color: "var(--lux-text-muted)" }}>Status</th>
                   <th className="px-4 py-2 text-left font-medium" style={{ color: "var(--lux-text-muted)" }}>Tags</th>
                   <th className="px-4 py-2 w-10"></th>
                 </tr>
               </thead>
               <tbody>
                 {contacts.map((c) => {
-                  // Sprint 2o.0: /api/marketing/contacts is a compat shim
-                  // over marketing_prospects (HR4 split). The shim returns
-                  // raw prospect rows with no tags join — defend against
-                  // missing fields so the row renders instead of crashing
-                  // the page via the error boundary.
                   const tags = c.tags ?? [];
                   return (
                   <tr
@@ -739,19 +728,22 @@ export default function ContactsListPage() {
                       {c.email || "—"}
                     </td>
                     <td className="px-4 py-2" style={{ color: "var(--lux-text-muted)" }} data-testid={`text-company-${c.id}`}>
-                      {c.companyName || "—"}
+                      {c.companyId && c.companyName ? (
+                        <Link
+                          href={`/marketing/companies/${c.companyId}`}
+                          className="hover:underline"
+                          data-testid={`link-company-${c.id}`}
+                        >
+                          {c.companyName}
+                        </Link>
+                      ) : "—"}
                     </td>
                     <td className="px-4 py-2" data-testid={`text-lifecycle-${c.id}`}>
-                      {c.lifecycleStage && RIBBON_STAGES.has(c.lifecycleStage as LifecycleStage) ? (
-                        <StatusRibbon stage={c.lifecycleStage as LifecycleStage} />
+                      {isProspectLifecycleStage(c.lifecycleStage) ? (
+                        <StatusRibbon stage={c.lifecycleStage} />
                       ) : (
-                        <span style={{ color: "var(--lux-text-muted)" }}>
-                          {LIFECYCLE_STAGES.find((s) => s.value === c.lifecycleStage)?.label ?? c.lifecycleStage ?? "—"}
-                        </span>
+                        <span style={{ color: "var(--lux-text-muted)" }}>{lifecycleLabel(c.lifecycleStage)}</span>
                       )}
-                    </td>
-                    <td className="px-4 py-2" style={{ color: "var(--lux-text-muted)" }} data-testid={`text-lead-status-${c.id}`}>
-                      {LEAD_STATUSES.find((s) => s.value === c.leadStatus)?.label ?? c.leadStatus ?? "—"}
                     </td>
                     <td className="px-4 py-2">
                       <div className="flex flex-wrap gap-1">
@@ -786,6 +778,27 @@ export default function ContactsListPage() {
             </table>
           )}
         </CardContent>
+        {contacts.length > 0 && (
+          <CardContent
+            className="px-4 py-3 flex items-center justify-between gap-3 text-sm"
+            style={{ borderTop: "1px solid var(--lux-border)", color: "var(--lux-text-muted)" }}
+          >
+            <span data-testid="text-contacts-count">
+              Showing {contacts.length.toLocaleString()} of {totalContacts.toLocaleString()} contact{totalContacts === 1 ? "" : "s"}
+            </span>
+            {contactsQuery.hasNextPage && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void contactsQuery.fetchNextPage()}
+                disabled={contactsQuery.isFetchingNextPage}
+                data-testid="button-load-more-contacts"
+              >
+                {contactsQuery.isFetchingNextPage ? "Loading…" : `Load ${Math.min(PAGE_SIZE, totalContacts - contacts.length)} more`}
+              </Button>
+            )}
+          </CardContent>
+        )}
       </Card>
     </div>
   );
@@ -805,7 +818,7 @@ function AddContactButton({ brandId, brands }: { brandId: string | null; brands:
   // list). To create under a different brand, switch brands via the
   // BrandSwitcher first.
   const [form, setForm] = useState({
-    firstName: "", lastName: "", email: "", companyName: "", title: "",
+    firstName: "", lastName: "", email: "", title: "",
     brandId: brandId ?? (brands[0]?.id ?? ""),
   });
 
@@ -830,7 +843,6 @@ function AddContactButton({ brandId, brands }: { brandId: string | null; brands:
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         email: form.email.trim() || null,
-        companyName: form.companyName.trim() || null,
         title: form.title.trim() || null,
         brandId: form.brandId,
       });
@@ -838,7 +850,7 @@ function AddContactButton({ brandId, brands }: { brandId: string | null; brands:
       // Brand cards show a contactCount chip — keep it fresh.
       await queryClient.invalidateQueries({ queryKey: ["/api/brands"] });
       toast({ title: "Contact created" });
-      setForm({ firstName: "", lastName: "", email: "", companyName: "", title: "", brandId: form.brandId });
+      setForm({ firstName: "", lastName: "", email: "", title: "", brandId: form.brandId });
       setOpen(false);
     } catch (e: unknown) {
       toast({ title: "Failed to create contact", description: e instanceof Error ? e.message : "", variant: "destructive" });
@@ -897,12 +909,11 @@ function AddContactButton({ brandId, brands }: { brandId: string | null; brands:
             <div className="col-span-2">
               <Label htmlFor="add-email">Email</Label>
               <Input id="add-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} data-testid="input-add-email" />
+              <p className="text-xs mt-1" style={{ color: "var(--lux-text-muted)" }}>
+                A work email links the contact to its company automatically.
+              </p>
             </div>
-            <div>
-              <Label htmlFor="add-co">Company</Label>
-              <Input id="add-co" value={form.companyName} onChange={(e) => setForm({ ...form, companyName: e.target.value })} data-testid="input-add-companyName" />
-            </div>
-            <div>
+            <div className="col-span-2">
               <Label htmlFor="add-title">Title</Label>
               <Input id="add-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} data-testid="input-add-title" />
             </div>

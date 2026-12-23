@@ -28,6 +28,7 @@ import {
   users,
   clientContacts,
   marketingProspects,
+  marketingCompanies,
   contactImports,
   contactActivities,
   expenseCategories,
@@ -71,6 +72,8 @@ afterAll(async () => {
   await db
     .delete(marketingProspects)
     .where(eq(marketingProspects.orgId, ORG_ID));
+  // Imports auto-link companies from work-email domains / the Company column.
+  await db.delete(marketingCompanies).where(eq(marketingCompanies.orgId, ORG_ID));
   // Defensive: assert nothing leaked into PSO contacts on this org.
   await db.delete(clientContacts).where(eq(clientContacts.orgId, ORG_ID));
   if (createdImportIds.length) {

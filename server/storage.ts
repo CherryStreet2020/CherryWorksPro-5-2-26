@@ -2,6 +2,7 @@ import { eq, and, or, sql, desc, asc, ne, gte, lte, lt, inArray, ilike, isNull, 
 import { PendingDeliveryError } from "./marketing/pending-delivery";
 import { db, pool } from "./db";
 import { extractDomainFromEmail, isFreeMailDomain, normalizeDomain } from "./lib/domains";
+import { linkProspectToCompany } from "./marketing/company-link";
 import {
   orgs,
   users,
@@ -6430,6 +6431,10 @@ export class DatabaseStorage {
           ilike(marketingProspects.lastName, s),
           ilike(marketingProspects.email, s),
           ilike(marketingProspects.title, s),
+          inArray(
+            marketingProspects.companyId,
+            db.select({ id: marketingCompanies.id }).from(marketingCompanies).where(and(eq(marketingCompanies.orgId, orgId), ilike(marketingCompanies.name, s))),
+          ),
         )!,
       );
     }
@@ -7554,6 +7559,10 @@ export class DatabaseStorage {
           ilike(marketingProspects.lastName, s),
           ilike(marketingProspects.email, s),
           ilike(marketingProspects.title, s),
+          inArray(
+            marketingProspects.companyId,
+            db.select({ id: marketingCompanies.id }).from(marketingCompanies).where(and(eq(marketingCompanies.orgId, orgId), ilike(marketingCompanies.name, s))),
+          ),
         )!,
       );
     }
@@ -8138,6 +8147,54 @@ export class DatabaseStorage {
   }
 
   /**
+   * Timeline for a marketing company: the activities of every live prospect
+   * linked to it, newest first, each with the prospect's name.
+   */
+  async listActivitiesByMarketingCompany(
+    orgId: string,
+    companyId: string,
+    opts: { limit?: number; offset?: number } = {},
+  ): Promise<Array<ContactActivity & { contactName: string | null }>> {
+    const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
+    const offset = Math.max(opts.offset ?? 0, 0);
+    const rows = await db
+      .select({
+        a: contactActivities,
+        firstName: marketingProspects.firstName,
+        lastName: marketingProspects.lastName,
+        email: marketingProspects.email,
+      })
+      .from(contactActivities)
+      .innerJoin(marketingProspects, eq(marketingProspects.id, contactActivities.prospectId))
+      .where(and(
+        eq(contactActivities.orgId, orgId),
+        eq(marketingProspects.orgId, orgId),
+        eq(marketingProspects.companyId, companyId),
+        isNull(marketingProspects.deletedAt),
+      ))
+      .orderBy(desc(contactActivities.occurredAt), desc(contactActivities.createdAt))
+      .limit(limit)
+      .offset(offset);
+    return rows.map((r) => ({
+      ...r.a,
+      contactName: [r.firstName, r.lastName].filter(Boolean).join(" ") || r.email || null,
+    }));
+  }
+
+  /** Live prospects linked to a marketing company (any brand). */
+  async countProspectsByCompany(orgId: string, companyId: string): Promise<number> {
+    const [row] = await db
+      .select({ c: sql<number>`count(*)::int` })
+      .from(marketingProspects)
+      .where(and(
+        eq(marketingProspects.orgId, orgId),
+        eq(marketingProspects.companyId, companyId),
+        isNull(marketingProspects.deletedAt),
+      ));
+    return row?.c ?? 0;
+  }
+
+  /**
    * Sprint 2f — Firehose reader. brandId REQUIRED (R6). Optional filters:
    * types, contactId, from, to. Sorts occurred_at desc.
    * Date-range cap (365 days) is enforced at the route boundary, NOT here.
@@ -8708,6 +8765,110 @@ export class DatabaseStorage {
       offset?: number;
     },
   ): Promise<MarketingProspect[]> {
+    return db
+      .select()
+      .from(marketingProspects)
+      .where(and(...this.prospectListWheres(orgId, opts)))
+      // id breaks ties, so offset pages never repeat or skip a row.
+      .orderBy(desc(marketingProspects.createdAt), asc(marketingProspects.id))
+      .limit(opts?.limit ?? 200)
+      .offset(opts?.offset ?? 0);
+  }
+
+  /** Total rows listProspectsByOrg would return for these filters, ignoring limit/offset. */
+  async countProspectsByOrg(
+    orgId: string,
+    opts?: Parameters<DatabaseStorage["listProspectsByOrg"]>[1],
+  ): Promise<number> {
+    const [row] = await db
+      .select({ c: sql<number>`count(*)::int` })
+      .from(marketingProspects)
+      .where(and(...this.prospectListWheres(orgId, opts)));
+    return row?.c ?? 0;
+  }
+
+  /**
+   * Adds the linked company's name and the prospect's tags to each row, in two
+   * queries for the whole page. The contacts list and detail pages show both.
+   */
+  async attachProspectRelations<T extends MarketingProspect>(
+    orgId: string,
+    rows: T[],
+  ): Promise<Array<T & { companyName: string | null; tags: ContactTag[] }>> {
+    if (rows.length === 0) return [];
+    const companyIds = Array.from(new Set(rows.map((r) => r.companyId).filter((x): x is string => !!x)));
+    const companyNames = new Map<string, string>();
+    if (companyIds.length > 0) {
+      const cos = await db
+        .select({ id: marketingCompanies.id, name: marketingCompanies.name })
+        .from(marketingCompanies)
+        .where(and(eq(marketingCompanies.orgId, orgId), inArray(marketingCompanies.id, companyIds)));
+      for (const c of cos) companyNames.set(c.id, c.name);
+    }
+    const tagRows = await db
+      .select({ prospectId: contactTagAssignments.prospectId, tag: contactTags })
+      .from(contactTagAssignments)
+      .innerJoin(contactTags, eq(contactTags.id, contactTagAssignments.tagId))
+      .where(and(
+        eq(contactTags.orgId, orgId),
+        inArray(contactTagAssignments.prospectId, rows.map((r) => r.id)),
+      ))
+      .orderBy(asc(contactTags.name));
+    const tagsBy = new Map<string, ContactTag[]>();
+    for (const t of tagRows) {
+      const list = tagsBy.get(t.prospectId) ?? [];
+      list.push(t.tag);
+      tagsBy.set(t.prospectId, list);
+    }
+    return rows.map((r) => ({
+      ...r,
+      companyName: r.companyId ? companyNames.get(r.companyId) ?? null : null,
+      tags: tagsBy.get(r.id) ?? [],
+    }));
+  }
+
+  /**
+   * Sets the same fields on many live prospects of one org and returns the rows
+   * it changed. Unsubscribing keeps a contact's first timestamp, like the
+   * email-link path: `newlyUnsubscribed` is false for one already unsubscribed,
+   * and such a contact still takes a lifecycle stage sent in the same patch.
+   */
+  async bulkUpdateProspects(
+    orgId: string,
+    ids: string[],
+    patch: { lifecycleStage?: MarketingProspectLifecycleStage; unsubscribedAt?: Date },
+  ): Promise<Array<{ id: string; brandId: string | null; newlyUnsubscribed: boolean }>> {
+    const { lifecycleStage, unsubscribedAt } = patch;
+    if (ids.length === 0 || (!lifecycleStage && !unsubscribedAt)) return [];
+    const live = and(
+      eq(marketingProspects.orgId, orgId),
+      inArray(marketingProspects.id, ids),
+      isNull(marketingProspects.deletedAt),
+    );
+    const returning = { id: marketingProspects.id, brandId: marketingProspects.brandId };
+    const updatedAt = new Date();
+    const rows = await db.transaction(async (tx) => {
+      const unsubscribed = unsubscribedAt
+        ? await tx
+            .update(marketingProspects)
+            .set({ unsubscribedAt, updatedAt })
+            .where(and(live, isNull(marketingProspects.unsubscribedAt)))
+            .returning(returning)
+        : [];
+      const staged = lifecycleStage
+        ? await tx.update(marketingProspects).set({ lifecycleStage, updatedAt }).where(live).returning(returning)
+        : unsubscribed;
+      const newly = new Set(unsubscribed.map((r) => r.id));
+      return staged.map((r) => ({ ...r, newlyUnsubscribed: newly.has(r.id) }));
+    });
+    if (rows.length > 0) invalidateBrandStatsCache(orgId);
+    return rows;
+  }
+
+  private prospectListWheres(
+    orgId: string,
+    opts?: Parameters<DatabaseStorage["listProspectsByOrg"]>[1],
+  ): SQL[] {
     const wheres: SQL[] = [eq(marketingProspects.orgId, orgId)];
     if (!opts?.includeDeleted) wheres.push(isNull(marketingProspects.deletedAt));
     if (opts?.brandId) wheres.push(eq(marketingProspects.brandId, opts.brandId));
@@ -8720,6 +8881,10 @@ export class DatabaseStorage {
           ilike(marketingProspects.lastName, s),
           ilike(marketingProspects.email, s),
           ilike(marketingProspects.title, s),
+          inArray(
+            marketingProspects.companyId,
+            db.select({ id: marketingCompanies.id }).from(marketingCompanies).where(and(eq(marketingCompanies.orgId, orgId), ilike(marketingCompanies.name, s))),
+          ),
         )!,
       );
     }
@@ -8733,13 +8898,7 @@ export class DatabaseStorage {
         .having(sql`count(distinct ${contactTagAssignments.tagId}) = ${opts.tagIds.length}`);
       wheres.push(inArray(marketingProspects.id, sub));
     }
-    return db
-      .select()
-      .from(marketingProspects)
-      .where(and(...wheres))
-      .orderBy(desc(marketingProspects.createdAt))
-      .limit(opts?.limit ?? 200)
-      .offset(opts?.offset ?? 0);
+    return wheres;
   }
 
   async getProspect(id: string, orgId: string): Promise<MarketingProspect | undefined> {
@@ -8806,12 +8965,23 @@ export class DatabaseStorage {
     return row;
   }
 
-  async createProspect(data: InsertMarketingProspect): Promise<MarketingProspect> {
+  async createProspect(
+    data: InsertMarketingProspect,
+    opts: { companyName?: string | null } = {},
+  ): Promise<MarketingProspect> {
     const [row] = await db.insert(marketingProspects).values(data).returning();
     // Sprint 2o.0 5b1c.1 (Blocker A): brand-stats contactCount now reflects
     // marketing_prospects, so prospect mutations must invalidate the cache.
     invalidateBrandStatsCache(row.orgId);
-    return row;
+    return this.linkProspectToCompany(row, opts);
+  }
+
+  /** See server/marketing/company-link.ts. */
+  async linkProspectToCompany(
+    prospect: MarketingProspect,
+    opts: { companyName?: string | null } = {},
+  ): Promise<MarketingProspect> {
+    return linkProspectToCompany(prospect, opts);
   }
 
   async updateProspect(
@@ -8849,14 +9019,86 @@ export class DatabaseStorage {
       brandId?: string;
       lifecycleStage?: string;
       includeDeleted?: boolean;
+      /** Overrides includeDeleted: active rows, deleted rows, or both. */
+      deleted?: "exclude" | "only" | "all";
       search?: string;
       limit?: number;
       offset?: number;
     },
-  ): Promise<MarketingCompany[]> {
+  ): Promise<Array<MarketingCompany & { contactsCount: number }>> {
+    // Contacts counted are the live prospects linked to the company, within
+    // the brand when one is given.
+    const countWheres: SQL[] = [
+      sql`p.company_id = ${marketingCompanies.id}`,
+      sql`p.org_id = ${orgId}`,
+      sql`p.deleted_at IS NULL`,
+    ];
+    if (opts?.brandId) countWheres.push(sql`p.brand_id = ${opts.brandId}`);
+    const contactsCount = sql<number>`(
+      SELECT count(*)::int FROM marketing_prospects p WHERE ${sql.join(countWheres, sql` AND `)}
+    )`;
+    const rows = await db
+      .select({ company: marketingCompanies, contactsCount })
+      .from(marketingCompanies)
+      .where(and(...this.companyListWheres(orgId, opts)))
+      // Names repeat; id breaks ties, so offset pages never repeat or skip a row.
+      .orderBy(asc(marketingCompanies.name), asc(marketingCompanies.id))
+      .limit(opts?.limit ?? 200)
+      .offset(opts?.offset ?? 0);
+    return rows.map((r) => ({ ...r.company, contactsCount: r.contactsCount }));
+  }
+
+  async countMarketingCompaniesByOrg(
+    orgId: string,
+    opts?: Parameters<DatabaseStorage["listMarketingCompaniesByOrg"]>[1],
+  ): Promise<number> {
+    const [row] = await db
+      .select({ c: sql<number>`count(*)::int` })
+      .from(marketingCompanies)
+      .where(and(...this.companyListWheres(orgId, opts)));
+    return row?.c ?? 0;
+  }
+
+  private companyListWheres(
+    orgId: string,
+    opts?: Parameters<DatabaseStorage["listMarketingCompaniesByOrg"]>[1],
+  ): SQL[] {
     const wheres: SQL[] = [eq(marketingCompanies.orgId, orgId)];
-    if (!opts?.includeDeleted) wheres.push(isNull(marketingCompanies.deletedAt));
-    if (opts?.brandId) wheres.push(eq(marketingCompanies.brandId, opts.brandId));
+    const del = opts?.deleted ?? (opts?.includeDeleted ? "all" : "exclude");
+    if (del === "exclude") wheres.push(isNull(marketingCompanies.deletedAt));
+    else if (del === "only") wheres.push(isNotNull(marketingCompanies.deletedAt));
+    if (opts?.brandId) {
+      // A company's domain is unique across the org, so one company can serve
+      // contacts of several brands. A brand sees companies it created plus
+      // companies any of its contacts are linked to. A brandless (auto-created)
+      // company that no brand's live contact links to any more shows under every
+      // brand: otherwise nobody could reach it while its domain stays taken.
+      wheres.push(or(
+        eq(marketingCompanies.brandId, opts.brandId),
+        inArray(
+          marketingCompanies.id,
+          db
+            .select({ id: marketingProspects.companyId })
+            .from(marketingProspects)
+            .where(and(
+              eq(marketingProspects.orgId, orgId),
+              eq(marketingProspects.brandId, opts.brandId),
+              isNotNull(marketingProspects.companyId),
+              isNull(marketingProspects.deletedAt),
+            )),
+        ),
+        and(
+          isNull(marketingCompanies.brandId),
+          sql`NOT EXISTS (
+            SELECT 1 FROM marketing_prospects p
+            WHERE p.company_id = ${marketingCompanies.id}
+              AND p.org_id = ${orgId}
+              AND p.brand_id IS NOT NULL
+              AND p.deleted_at IS NULL
+          )`,
+        ),
+      )!);
+    }
     if (opts?.lifecycleStage) wheres.push(eq(marketingCompanies.lifecycleStage, opts.lifecycleStage));
     if (opts?.search?.trim()) {
       const s = `%${opts.search.trim()}%`;
@@ -8868,13 +9110,7 @@ export class DatabaseStorage {
         )!,
       );
     }
-    return db
-      .select()
-      .from(marketingCompanies)
-      .where(and(...wheres))
-      .orderBy(desc(marketingCompanies.createdAt))
-      .limit(opts?.limit ?? 200)
-      .offset(opts?.offset ?? 0);
+    return wheres;
   }
 
   async getMarketingCompany(id: string, orgId: string): Promise<MarketingCompany | undefined> {
