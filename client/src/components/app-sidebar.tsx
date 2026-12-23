@@ -78,9 +78,9 @@ const sections: NavSection[] = [
   {
     label: "Work",
     items: [
-      { title: "Dashboard", url: "/", icon: LayoutDashboard },
-      { title: "Time Tracking", url: "/time", icon: Clock },
-      { title: "Expenses", url: "/expenses", icon: Receipt },
+      { title: "Dashboard", url: "/", icon: LayoutDashboard, teamVisible: true },
+      { title: "Time Tracking", url: "/time", icon: Clock, teamVisible: true },
+      { title: "Expenses", url: "/expenses", icon: Receipt, teamVisible: true },
     ],
   },
   {
@@ -95,8 +95,8 @@ const sections: NavSection[] = [
   {
     label: "Personal",
     items: [
-      { title: "Expense Reports", url: "/expense-reports", icon: FileBarChart },
-      { title: "Notifications", url: "/notifications", icon: Bell },
+      { title: "Expense Reports", url: "/expense-reports", icon: FileBarChart, teamVisible: true },
+      { title: "Notifications", url: "/notifications", icon: Bell, teamVisible: true },
     ],
   },
   {

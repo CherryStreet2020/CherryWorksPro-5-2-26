@@ -193,7 +193,7 @@ export function registerContactRoutes(app: Express): void {
       const orgId = req.session.orgId!;
       const body = createContactBody.parse(req.body);
       await assertBrandOwned(body.brandId, orgId);
-      const created = await storage.createProspect({ ...body, orgId });
+      const created = await storage.createProspect({ ...body, orgId }, { actorId: req.session.userId ?? null });
       return res.status(201).json(created);
     } catch (err: any) {
       if (err?.code === "23505") {
