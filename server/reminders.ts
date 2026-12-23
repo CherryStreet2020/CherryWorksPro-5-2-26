@@ -202,14 +202,12 @@ async function processRecurringInvoices(): Promise<void> {
             if (!fresh || !fresh.isActive || fresh.nextIssueDate > today) continue;
 
             const orgData = await storage.getOrg(org.id);
-            const invoiceNumber = await storage.getNextInvoiceNumber(org.id);
             const defaultTerms = orgData?.defaultPaymentTermsDays || 30;
             const dueDate = new Date(Date.now() + defaultTerms * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
 
             const invoice = await storage.createInvoice({
               orgId: org.id,
               clientId: fresh.clientId,
-              number: invoiceNumber,
               status: "DRAFT",
               issuedDate: today,
               dueDate,
@@ -218,6 +216,7 @@ async function processRecurringInvoices(): Promise<void> {
               discountValue: fresh.discountValue || "0",
               taxRate: fresh.taxRate || "0",
             });
+            const invoiceNumber = invoice.number;
 
             const lines = (fresh.templateLines as any[]) || [];
             for (const line of lines) {
