@@ -38,7 +38,7 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useBrand } from "@/hooks/useBrand";
 import { isMarketingOsEnabled } from "@/lib/featureFlags";
-import { batches } from "@/lib/batches";
+import { batches, without } from "@/lib/batches";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -293,9 +293,10 @@ export default function ContactsListPage() {
   };
 
   // The bulk endpoints cap a request, and "Load more" can select past the cap.
-  // Whatever a failure leaves undone stays selected, ready to retry.
+  // Each batch that succeeds is taken off the selection as it is now, so what a
+  // failure leaves undone stays selected, but switching brand or filter meanwhile
+  // never brings back contacts that are no longer on screen.
   const inBatches = async (size: number, send: (ids: string[]) => Promise<void>) => {
-    const remaining = new Set(selected);
     let done = 0;
     let error: unknown = null;
     for (const ids of batches(Array.from(selected), size)) {
@@ -305,15 +306,14 @@ export default function ContactsListPage() {
         error = e ?? new Error("Unknown error");
         break;
       }
-      ids.forEach((id) => remaining.delete(id));
+      setSelected((now) => without(now, ids));
       done += ids.length;
     }
-    setSelected(remaining);
     return { done, error };
   };
   const bulkFailure = (verb: string, done: number, error: unknown) => {
     const why = error instanceof Error ? error.message : "";
-    return done > 0 ? `${verb} ${done} before it stopped; the rest are still selected. ${why}` : why;
+    return done > 0 ? `${verb} ${done} before it stopped; the rest still need doing. ${why}` : why;
   };
 
   const bulkTag = async (op: "assign" | "unassign", tagIds: string[]) => {

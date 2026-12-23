@@ -5,3 +5,9 @@ export function batches<T>(items: readonly T[], size: number): T[][] {
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
 }
+
+/** The set minus `items`, as a new set. */
+export function without<T>(set: ReadonlySet<T>, items: readonly T[]): Set<T> {
+  const drop = new Set(items);
+  return new Set(Array.from(set).filter((x) => !drop.has(x)));
+}

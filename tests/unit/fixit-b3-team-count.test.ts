@@ -48,28 +48,31 @@ describe("FIXIT B3 — Active team member count single source of truth", () => {
   });
 
   // Other test files (team invites, deactivations) change the shared test org's
-  // roster while this file runs, so each comparison reads the canonical count and
-  // the dashboard figure together rather than trusting a value captured earlier.
+  // roster while this file runs, so a change can land between the two fetches of
+  // a comparison. Read both together, up to three times, until they agree.
+  async function readWithCanonical(path: string, activeCount: (data: any) => number) {
+    let canonical: any, data: any;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      [canonical, data] = await Promise.all([get("/api/canonical/active-team"), get(path)]);
+      if (activeCount(data) === canonical.active) break;
+    }
+    return { canonical, data };
+  }
+
   it("dashboard executive KPI teamActive matches canonical", async () => {
-    const [canonical, kpis] = await Promise.all([get("/api/canonical/active-team"), get("/api/reports/executive-kpis")]);
+    const { canonical, data: kpis } = await readWithCanonical("/api/reports/executive-kpis", (d) => d.teamActive);
     expect(kpis.teamActive).toBe(canonical.active);
     expect(kpis.teamIndependents).toBe(canonical.independents);
     expect(kpis.teamEmployees).toBe(canonical.employees);
   });
 
   it("dashboard stats activeTeamCount matches canonical", async () => {
-    // /api/dashboard is the slowest of the three reads, so a roster change by a
-    // parallel file can land between the two fetches; compare up to three times.
-    let canonical: any, stats: any;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      [canonical, stats] = await Promise.all([get("/api/canonical/active-team"), get("/api/dashboard")]);
-      if (stats.activeTeamCount === canonical.active) break;
-    }
+    const { canonical, data: stats } = await readWithCanonical("/api/dashboard", (d) => d.activeTeamCount);
     expect(stats.activeTeamCount).toBe(canonical.active);
   });
 
   it("dashboard utilization lists all active members", async () => {
-    const [canonical, stats] = await Promise.all([get("/api/canonical/active-team"), get("/api/dashboard")]);
+    const { canonical, data: stats } = await readWithCanonical("/api/dashboard", (d) => d.teamMemberUtilization.length);
     expect(stats.teamMemberUtilization.length).toBe(canonical.active);
   });
 });
