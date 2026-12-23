@@ -135,17 +135,26 @@ export default function CampaignsPage() {
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<MarketingCampaign | null>(null);
   const [failuresFor, setFailuresFor] = useState<MarketingCampaign | null>(null);
-  // The campaign stats page links here with ?failuresFor=<id>: open that
-  // campaign's failures once the list has loaded, then drop the param.
+  // The campaign stats page links here with ?failuresFor=<id>. Look that
+  // campaign up by id, since it may belong to a brand other than the active one:
+  // switch to its brand, open its failures, then drop the param.
   const search = useSearch();
   const [, setLocation] = useLocation();
+  const wantedId = new URLSearchParams(search).get("failuresFor");
+  const { data: wanted, isError: wantedFailed } = useQuery<MarketingCampaign>({
+    queryKey: ["/api/marketing/campaigns", wantedId],
+    enabled: flagOn && !!wantedId,
+  });
   useEffect(() => {
-    const wanted = new URLSearchParams(search).get("failuresFor");
-    if (!wanted || campaigns.length === 0) return;
-    const c = campaigns.find((x) => x.id === wanted);
-    if (c) setFailuresFor(c);
+    if (!wantedId || (!wanted && !wantedFailed)) return;
+    if (wanted) {
+      if (wanted.brandId !== brandId) setActiveBrand(wanted.brandId);
+      setFailuresFor(wanted);
+    } else {
+      toast({ title: "Couldn't open that campaign's failures", variant: "destructive" });
+    }
     setLocation("/marketing/campaigns", { replace: true });
-  }, [search, campaigns, setLocation]);
+  }, [wantedId, wanted, wantedFailed, brandId, setActiveBrand, setLocation, toast]);
   // Sprint 2p — Send-now confirmation dialog target.
   const [sendingNow, setSendingNow] = useState<MarketingCampaign | null>(null);
   const [sendBusy, setSendBusy] = useState(false);
