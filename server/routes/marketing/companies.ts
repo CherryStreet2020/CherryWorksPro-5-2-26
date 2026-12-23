@@ -68,6 +68,7 @@ const listQuery = z.object({
   lifecycleStage: z.string().optional(),
   search: z.string().optional(),
   includeDeleted: z.coerce.boolean().optional(),
+  deleted: z.enum(["exclude", "only", "all"]).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 });
@@ -101,8 +102,11 @@ export function registerCompanyRoutes(app: Express): void {
         return res.status(400).json({ message: "Invalid query", errors: parsed.error.flatten() });
       }
       await assertBrandOwned(parsed.data.brandId, orgId);
-      const rows = await storage.listMarketingCompaniesByOrg(orgId, parsed.data);
-      return res.json({ rows });
+      const [rows, total] = await Promise.all([
+        storage.listMarketingCompaniesByOrg(orgId, parsed.data),
+        storage.countMarketingCompaniesByOrg(orgId, parsed.data),
+      ]);
+      return res.json({ rows, total });
     } catch (err) {
       return res.status(400).json({ message: errMsg(err) });
     }
@@ -115,7 +119,8 @@ export function registerCompanyRoutes(app: Express): void {
       const id = idParam.parse(req.params.id);
       const row = await storage.getMarketingCompany(id, orgId);
       if (!row) return res.status(404).json({ message: "Not found" });
-      return res.json(row);
+      const contactsCount = await storage.countProspectsByCompany(orgId, id);
+      return res.json({ ...row, contactsCount });
     } catch (err) {
       return res.status(400).json({ message: errMsg(err) });
     }
@@ -185,6 +190,26 @@ export function registerCompanyRoutes(app: Express): void {
         if (!company) return res.status(404).json({ message: "Not found" });
         const rows = await storage.listProspectsByCompany(orgId, id);
         return res.json(rows);
+      } catch (err) {
+        return res.status(400).json({ message: errMsg(err) });
+      }
+    },
+  );
+
+  // GET /api/marketing/companies/:id/activities — timeline of its contacts
+  app.get(
+    "/api/marketing/companies/:id/activities",
+    flagGate,
+    requireAuth,
+    async (req: Request, res: Response) => {
+      try {
+        const orgId = req.session.orgId!;
+        const id = idParam.parse(req.params.id);
+        const company = await storage.getMarketingCompany(id, orgId);
+        if (!company) return res.status(404).json({ message: "Not found" });
+        const limit = req.query.limit ? Number(req.query.limit) : undefined;
+        const rows = await storage.listActivitiesByMarketingCompany(orgId, id, { limit });
+        return res.json({ rows });
       } catch (err) {
         return res.status(400).json({ message: errMsg(err) });
       }

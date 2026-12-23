@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { Plus, Mail, Pencil, Trash2, AlertTriangle, Send } from "lucide-react";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { pendingDeliveryMessage } from "@/lib/pending-delivery";
@@ -26,7 +26,7 @@ import {
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { EmailPreview } from "@/components/marketing-os/premium/email-preview";
+import { SentEmailPreview } from "@/components/marketing-os/sent-email-preview";
 import { MarketingOsTabs } from "@/components/marketing-os/marketing-os-tabs";
 import { BrandBadge } from "@/components/marketing-os/brand-badge";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -135,6 +135,17 @@ export default function CampaignsPage() {
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<MarketingCampaign | null>(null);
   const [failuresFor, setFailuresFor] = useState<MarketingCampaign | null>(null);
+  // The campaign stats page links here with ?failuresFor=<id>: open that
+  // campaign's failures once the list has loaded, then drop the param.
+  const search = useSearch();
+  const [, setLocation] = useLocation();
+  useEffect(() => {
+    const wanted = new URLSearchParams(search).get("failuresFor");
+    if (!wanted || campaigns.length === 0) return;
+    const c = campaigns.find((x) => x.id === wanted);
+    if (c) setFailuresFor(c);
+    setLocation("/marketing/campaigns", { replace: true });
+  }, [search, campaigns, setLocation]);
   // Sprint 2p — Send-now confirmation dialog target.
   const [sendingNow, setSendingNow] = useState<MarketingCampaign | null>(null);
   const [sendBusy, setSendBusy] = useState(false);
@@ -328,7 +339,16 @@ export default function CampaignsPage() {
                 <tbody>
                   {campaigns.map((c) => (
                     <tr key={c.id} className="hover:bg-[var(--lux-bg)] transition-colors" style={{ borderBottom: "1px solid var(--lux-border)" }} data-testid={`row-campaign-${c.id}`}>
-                      <td className="px-4 py-2 font-medium" style={{ color: "var(--lux-text)" }} data-testid={`text-campaign-name-${c.id}`}>{c.name}</td>
+                      <td className="px-4 py-2 font-medium" style={{ color: "var(--lux-text)" }}>
+                        <Link
+                          href={`/marketing/campaigns/${c.id}`}
+                          className="hover:underline"
+                          title="Open this campaign's results"
+                          data-testid={`text-campaign-name-${c.id}`}
+                        >
+                          {c.name}
+                        </Link>
+                      </td>
                       <td className="px-4 py-2" style={{ color: "var(--lux-text)" }} data-testid={`text-campaign-subject-${c.id}`}>{c.subject || "—"}</td>
                       <td className="px-4 py-2" style={{ color: "var(--lux-text-muted)" }}>
                         {c.fromName || c.fromEmail || "—"}
@@ -375,7 +395,7 @@ export default function CampaignsPage() {
                               <Send className="w-3.5 h-3.5" />
                             </Button>
                           )}
-                          <Button size="sm" variant="ghost" onClick={() => { setEditingId(c.id); setCreating(false); }} data-testid={`button-edit-campaign-${c.id}`}>
+                          <Button size="sm" variant="ghost" onClick={() => { setEditingId(c.id); setCreating(false); }} title="Edit" data-testid={`button-edit-campaign-${c.id}`}>
                             <Pencil className="w-3.5 h-3.5" />
                           </Button>
                           <Button
@@ -387,7 +407,7 @@ export default function CampaignsPage() {
                           >
                             <AlertTriangle className="w-3.5 h-3.5" />
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setDeleting(c)} data-testid={`button-delete-campaign-${c.id}`}>
+                          <Button size="sm" variant="ghost" onClick={() => setDeleting(c)} title="Delete" data-testid={`button-delete-campaign-${c.id}`}>
                             <Trash2 className="w-3.5 h-3.5" style={{ color: "var(--mc-red)" }} />
                           </Button>
                         </div>
@@ -706,8 +726,7 @@ function CampaignEditor({
     },
   });
 
-  const previewBody = form.body.trim() ||
-    "Start typing your message and it will appear here, just like an inbox preview.";
+  const previewBody = form.body;
 
   return (
     <Card className="border-0" style={{ background: "var(--lux-surface)", boxShadow: "var(--lux-card-shadow)" }} data-testid={mode === "create" ? "form-create-campaign" : "form-edit-campaign"}>
@@ -913,14 +932,13 @@ function CampaignEditor({
             <div className="mb-3 text-xs font-medium" style={{ color: "var(--lux-text-muted)" }}>
               Live preview
             </div>
-            <EmailPreview
-              fromName={form.fromName || "Sender name"}
-              fromEmail={form.fromEmail || "sender@example.com"}
-              subject={form.subject || "(no subject)"}
+            <SentEmailPreview
+              fromName={form.fromName}
+              fromEmail={form.fromEmail}
+              replyTo={form.replyTo}
+              subject={form.subject}
               body={previewBody}
-              ctaLabel="Reply"
-              signatureName={form.replyTo ? `Reply: ${form.replyTo}` : "Reply"}
-              signatureTitle={form.sendAt ? `Scheduled ${new Date(form.sendAt).toLocaleString()}` : "Send time not set"}
+              timing={form.sendAt ? `Scheduled for ${new Date(form.sendAt).toLocaleString()}` : "No send time set"}
             />
           </div>
         </div>

@@ -43,66 +43,34 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Trash2, Phone, Calendar, UserPlus } from "lucide-react";
 import { LogActivityDialog } from "@/components/marketing-os/log-activity-dialog";
-import {
-  StatusRibbon,
-  type LifecycleStage,
-} from "@/components/marketing-os/premium/status-ribbon";
+import { StatusRibbon } from "@/components/marketing-os/premium/status-ribbon";
 import { FreshnessDot } from "@/components/marketing-os/premium/freshness-dot";
-import type { ClientContact, ContactTag, ContactActivity, Company } from "@shared/schema";
+import {
+  Popover, PopoverContent, PopoverTrigger,
+} from "@/components/ui/popover";
+import type { MarketingProspect, MarketingCompany, ContactTag, ContactActivity } from "@shared/schema";
+import {
+  PROSPECT_LIFECYCLE_STAGES,
+  isProspectLifecycleStage,
+} from "@/lib/marketing-lifecycle";
+import { activityDetails } from "@/lib/marketing-activity-details";
+import { ACTIVITY_TYPE_LABELS } from "@/lib/marketing-activity-types";
 
-const RIBBON_STAGES = new Set<LifecycleStage>([
-  "lead", "mql", "sql", "opportunity", "customer", "evangelist",
-]);
+// GET /api/marketing/contacts/:id returns the prospect with its linked
+// company's name and its tags attached.
+type ContactWithTags = MarketingProspect & { tags: ContactTag[]; companyName: string | null };
 
-type ContactWithTags = ClientContact & { tags: ContactTag[] };
-
-type LucideIcon = typeof Mail;
-
-// Sprint 2f: combined manual + system + legacy types so the timeline can
-// render every variant the read-side superset returns. Each entry maps to
-// a label + lucide icon used for the row chip.
-export const ACTIVITY_TYPE_LABELS: Record<string, { label: string; icon: LucideIcon }> = {
-  // Manual writes (sprint 2f).
-  note:           { label: "Note",            icon: MessageSquare },
-  call:           { label: "Call",            icon: Phone },
-  meeting:        { label: "Meeting",         icon: Calendar },
-  email_manual:   { label: "Email (manual)",  icon: Mail },
-  // System writes (sprint 2f).
-  contact_created:{ label: "Contact created", icon: UserPlus },
-  tag_added:      { label: "Tag added",       icon: TagIcon },
-  tag_removed:    { label: "Tag removed",     icon: TagIcon },
-  segment_added:  { label: "Added to segment",   icon: TagIcon },
-  segment_removed:{ label: "Removed from segment", icon: TagIcon },
-  imported:       { label: "Imported",        icon: Plus },
-  // Legacy / future-reserved types (read-only display).
-  email_sent:     { label: "Email sent",      icon: Mail },
-  email_opened:   { label: "Email opened",    icon: MailOpen },
-  email_clicked:  { label: "Link clicked",    icon: MousePointer },
-  email_replied:  { label: "Email replied",   icon: MessageSquare },
-  email_bounced:  { label: "Email bounced",   icon: MailX },
-  form_submitted: { label: "Form submitted",  icon: FileText },
-  page_viewed:    { label: "Page viewed",     icon: ActivityIcon },
-  note_added:     { label: "Note added",      icon: MessageSquare },
-  stage_changed:  { label: "Stage changed",   icon: TagIcon },
-  unsubscribed:   { label: "Unsubscribed",    icon: MailX },
-};
-
-const LIFECYCLE_STAGES = ["lead", "mql", "sql", "opportunity", "customer", "evangelist"];
-const LEAD_STATUSES   = ["new", "contacted", "qualified", "unqualified"];
-
-// Strongly-typed form payload, derived from the schema row type.
+// The editable columns of marketing_prospects. Every key here is accepted by
+// PATCH /api/marketing/contacts/:id; anything else would be dropped.
 type ContactFormValues = {
   firstName: string;
   lastName: string;
   email: string;
   phone: string;
   title: string;
-  companyName: string;
   location: string;
   linkedinUrl: string;
   lifecycleStage: string;
-  leadStatus: string;
-  source: string;
   notes: string;
   companyId: string;
 };
@@ -202,14 +170,27 @@ export default function ContactDetailPage() {
             {contact.firstName} {contact.lastName}
           </h1>
           <div className="mt-2 flex items-center gap-2 flex-wrap">
-            {contact.lifecycleStage && RIBBON_STAGES.has(contact.lifecycleStage as LifecycleStage) && (
-              <StatusRibbon stage={contact.lifecycleStage as LifecycleStage} />
+            {isProspectLifecycleStage(contact.lifecycleStage) && (
+              <StatusRibbon stage={contact.lifecycleStage} />
+            )}
+            {contact.unsubscribedAt && (
+              <span
+                className="text-xs px-2 py-0.5 rounded"
+                style={{ background: "var(--lux-border)", color: "var(--lux-text-muted)" }}
+                data-testid="badge-unsubscribed"
+              >
+                Unsubscribed {new Date(contact.unsubscribedAt).toLocaleDateString()}
+              </span>
             )}
             <FreshnessDot lastActivityAt={contact.lastActivityAt ?? null} showLabel />
           </div>
           <div className="text-sm mt-2 flex items-center gap-3 flex-wrap" style={{ color: "var(--lux-text-muted)" }}>
             {contact.title && <span data-testid="text-title"><Briefcase className="inline w-3 h-3 mr-1" />{contact.title}</span>}
-            {contact.companyName && <span data-testid="text-company"><Building2 className="inline w-3 h-3 mr-1" />{contact.companyName}</span>}
+            {contact.companyId && contact.companyName && (
+              <Link href={`/marketing/companies/${contact.companyId}`} className="hover:underline" data-testid="text-company">
+                <Building2 className="inline w-3 h-3 mr-1" />{contact.companyName}
+              </Link>
+            )}
             {contact.location && <span><MapPin className="inline w-3 h-3 mr-1" />{contact.location}</span>}
             {contactBrandName && (
               <span className="text-xs px-2 py-0.5 rounded" style={{ background: "var(--lux-bg)", border: "1px solid var(--lux-border)" }} data-testid="badge-brand">
@@ -219,14 +200,6 @@ export default function ContactDetailPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {contact.clientId && (
-            <Button asChild variant="outline" data-testid="link-view-billing-history">
-              <Link href={`/clients/${contact.clientId}`}>
-                <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
-                View billing history
-              </Link>
-            </Button>
-          )}
           <Button onClick={() => setLogOpen(true)} data-testid="button-log-activity">
             <Plus className="w-4 h-4 mr-1.5" />
             Log activity
@@ -261,7 +234,7 @@ export default function ContactDetailPage() {
             <h2 className="text-sm font-semibold mb-3" style={{ color: "var(--lux-text)" }} data-testid="text-timeline-title">
               Activity Timeline
             </h2>
-            <ActivityTimeline activities={activities} />
+            <ActivityTimeline activities={activities} contactId={contact.id} />
           </CardContent>
         </Card>
       </div>
@@ -272,9 +245,9 @@ export default function ContactDetailPage() {
         prospectId={contact.id}
         brandId={contact.brandId}
         onLogged={() => {
-          queryClient.invalidateQueries({ queryKey: ["/api/marketing/prospects", id, "activities"] });
-          queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts", id] });
+          // Prefix match: refreshes this contact, its timeline and the list.
           queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/marketing/activities"] });
         }}
       />
     </div>
@@ -295,12 +268,9 @@ function ContactEditForm({ contact }: { contact: ContactWithTags }) {
     email:          contact.email ?? "",
     phone:          contact.phone ?? "",
     title:          contact.title ?? "",
-    companyName:    contact.companyName ?? "",
     location:       contact.location ?? "",
     linkedinUrl:    contact.linkedinUrl ?? "",
     lifecycleStage: contact.lifecycleStage ?? "lead",
-    leadStatus:     contact.leadStatus ?? "new",
-    source:         contact.source ?? "",
     notes:          contact.notes ?? "",
     companyId:      contact.companyId ?? "",
   }), [contact]);
@@ -322,8 +292,8 @@ function ContactEditForm({ contact }: { contact: ContactWithTags }) {
         patch[k] = typeof v === "string" && v.trim() === "" ? null : v;
       });
       await apiRequest("PATCH", `/api/marketing/contacts/${contact.id}`, patch);
-      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts", contact.id] });
       await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/companies"] });
       toast({ title: "Contact updated" });
     } catch (e: unknown) {
       toast({ title: "Update failed", description: e instanceof Error ? e.message : "", variant: "destructive" });
@@ -359,14 +329,11 @@ function ContactEditForm({ contact }: { contact: ContactWithTags }) {
             <Input id="f-title" {...form.register("title")} data-testid="input-edit-title" />
           </div>
           <div>
-            <Label htmlFor="f-company">Company (free text)</Label>
-            <Input id="f-company" {...form.register("companyName")} data-testid="input-edit-company" />
-          </div>
-          <div>
-            <Label>Linked company</Label>
+            <Label>Company</Label>
             <CompanyPicker
               brandId={contact.brandId}
               value={form.watch("companyId")}
+              currentName={contact.companyId === form.watch("companyId") ? contact.companyName : null}
               onChange={(id) => form.setValue("companyId", id ?? "", { shouldDirty: true })}
             />
           </div>
@@ -386,49 +353,22 @@ function ContactEditForm({ contact }: { contact: ContactWithTags }) {
             >
               <SelectTrigger data-testid="select-edit-lifecycle"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {LIFECYCLE_STAGES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                {PROSPECT_LIFECYCLE_STAGES.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
-          <div>
-            <Label>Lead status</Label>
-            <Select
-              value={form.watch("leadStatus")}
-              onValueChange={(v) => form.setValue("leadStatus", v, { shouldDirty: true })}
-            >
-              <SelectTrigger data-testid="select-edit-lead-status"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {LEAD_STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="f-source">Source</Label>
-            <Input
-              id="f-source"
-              value={contact.source ?? ""}
-              readOnly
-              disabled
-              data-testid="input-edit-source"
-            />
-          </div>
+          {contact.leadSource && (
+            <div>
+              <Label htmlFor="f-source">Source</Label>
+              <Input id="f-source" value={contact.leadSource} readOnly disabled data-testid="input-edit-source" />
+            </div>
+          )}
           <div>
             <Label htmlFor="f-notes">Notes</Label>
             <Textarea id="f-notes" rows={3} {...form.register("notes")} data-testid="input-edit-notes" />
           </div>
 
-          {tags.length > 0 && (
-            <div>
-              <div className="text-xs mb-1" style={{ color: "var(--lux-text-muted)" }}>Tags</div>
-              <div className="flex flex-wrap gap-1">
-                {tags.map((t) => (
-                  <span key={t.id} className="text-[11px] px-1.5 py-0.5 rounded text-white" style={{ background: t.color }} data-testid={`tag-${t.id}`}>
-                    {t.name}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+          <ContactTagEditor contactId={contact.id} brandId={contact.brandId} tags={tags} />
 
           <Button type="submit" disabled={busy || !form.formState.isDirty} className="w-full" data-testid="button-save-contact">
             <Save className="w-3.5 h-3.5 mr-1.5" />
@@ -444,7 +384,7 @@ function ContactEditForm({ contact }: { contact: ContactWithTags }) {
 // ActivityTimeline — groups by calendar day; each row's payload is
 // collapsed by default and toggled with a chevron.
 // ────────────────────────────────────────────────────────────────────────
-function ActivityTimeline({ activities }: { activities: ContactActivity[] }) {
+function ActivityTimeline({ activities, contactId }: { activities: ContactActivity[]; contactId: string }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const { toast } = useToast();
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -456,14 +396,10 @@ function ActivityTimeline({ activities }: { activities: ContactActivity[] }) {
     setDeleting(activityId);
     try {
       await apiRequest("DELETE", `/api/marketing/activities/${activityId}`);
-      // Invalidate both the per-contact timeline AND the firehose so an
-      // open firehose tab in another window picks up the deletion.
-      const first = activities[0];
-      if (first) {
-        await queryClient.invalidateQueries({
-          queryKey: ["/api/marketing/prospects", first.prospectId, "activities"],
-        });
-      }
+      // Same key the timeline query uses, plus the firehose.
+      await queryClient.invalidateQueries({
+        queryKey: ["/api/marketing/contacts", contactId, "activities"],
+      });
       await queryClient.invalidateQueries({ queryKey: ["/api/marketing/activities"] });
       toast({ title: "Activity deleted" });
     } catch (e: unknown) {
@@ -517,7 +453,8 @@ function ActivityTimeline({ activities }: { activities: ContactActivity[] }) {
               const meta = ACTIVITY_TYPE_LABELS[a.type] ?? { label: a.type, icon: ActivityIcon };
               const Icon = meta.icon;
               const payload = (a.payload ?? {}) as Record<string, any>;
-              const hasPayload = Object.keys(payload).length > 0;
+              const details = activityDetails(a.type, payload);
+              const hasPayload = details.length > 0;
               const isOpen = expanded.has(a.id);
               return (
                 <li key={a.id} className="flex gap-3" data-testid={`activity-${a.id}`}>
@@ -584,13 +521,18 @@ function ActivityTimeline({ activities }: { activities: ContactActivity[] }) {
                       </AlertDialog>
                     </div>
                     {isOpen && hasPayload && (
-                      <pre
-                        className="mt-1 p-2 rounded text-[11px] overflow-x-auto whitespace-pre-wrap"
+                      <dl
+                        className="mt-1 p-2 rounded text-xs grid grid-cols-[auto_1fr] gap-x-3 gap-y-1"
                         style={{ background: "var(--lux-bg)", border: "1px solid var(--lux-border)", color: "var(--lux-text)" }}
                         data-testid={`payload-${a.id}`}
                       >
-                        {JSON.stringify(payload, null, 2)}
-                      </pre>
+                        {details.map((d) => (
+                          <div key={d.label} className="contents">
+                            <dt style={{ color: "var(--lux-text-muted)" }}>{d.label}</dt>
+                            <dd className="whitespace-pre-wrap break-words">{d.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
                     )}
                   </div>
                 </li>
@@ -608,25 +550,32 @@ function ActivityTimeline({ activities }: { activities: ContactActivity[] }) {
 // Sprint 2b. Brand-scoped. Empty-string value clears the link.
 // ────────────────────────────────────────────────────────────────────────
 function CompanyPicker({
-  brandId, value, onChange,
-}: { brandId: string | null; value: string | null; onChange: (id: string | null) => void }) {
+  brandId, value, currentName, onChange,
+}: {
+  brandId: string | null;
+  value: string | null;
+  /** Name of the company the contact is linked to now, which may not be in the search results. */
+  currentName: string | null;
+  onChange: (id: string | null) => void;
+}) {
   const [search, setSearch] = useState("");
-  const { data: companies = [] } = useQuery<Company[]>({
+  const { data: companies = [] } = useQuery<MarketingCompany[]>({
     queryKey: ["/api/marketing/companies", brandId, search, "picker"],
     enabled: isMarketingOsEnabled(),
     queryFn: async () => {
       const sp = new URLSearchParams();
       if (brandId) sp.set("brandId", brandId);
-      if (search.trim()) sp.set("q", search.trim());
+      if (search.trim()) sp.set("search", search.trim());
       sp.set("limit", "50");
       const res = await fetch(`/api/marketing/companies?${sp.toString()}`, { credentials: "include" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      return json.rows as Company[];
+      return json.rows as MarketingCompany[];
     },
   });
 
-  const selected = companies.find((c) => c.id === value);
+  const selected = companies.find((c) => c.id === value)
+    ?? (value && currentName ? { id: value, name: currentName } : undefined);
 
   return (
     <div className="space-y-1">
@@ -647,6 +596,9 @@ function CompanyPicker({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="__none__" data-testid="option-company-none">— No company —</SelectItem>
+          {selected && !companies.some((c) => c.id === selected.id) && (
+            <SelectItem value={selected.id}>{selected.name}</SelectItem>
+          )}
           {companies.map((c) => (
             <SelectItem key={c.id} value={c.id} data-testid={`option-company-${c.id}`}>
               {c.name}{c.domain ? ` (${c.domain})` : ""}
@@ -664,6 +616,106 @@ function CompanyPicker({
           View company →
         </Link>
       )}
+    </div>
+  );
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// ContactTagEditor — the contact's tags, each removable, plus an "Add tag"
+// picker of the brand's other tags. Saves immediately (no Save button).
+// ────────────────────────────────────────────────────────────────────────
+function ContactTagEditor({
+  contactId, brandId, tags,
+}: { contactId: string; brandId: string | null; tags: ContactTag[] }) {
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const { data: brandTags = [] } = useQuery<ContactTag[]>({
+    queryKey: ["/api/marketing/tags", brandId],
+    enabled: isMarketingOsEnabled() && !!brandId,
+    queryFn: async () => {
+      const res = await fetch(`/api/marketing/tags?brandId=${encodeURIComponent(brandId!)}`, { credentials: "include" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+  });
+  const available = brandTags.filter((t) => !tags.some((x) => x.id === t.id));
+
+  const change = async (op: "add" | "remove", tag: ContactTag) => {
+    setBusy(true);
+    try {
+      if (op === "add") {
+        await apiRequest("POST", `/api/marketing/contacts/${contactId}/tags`, { tagId: tag.id });
+      } else {
+        await apiRequest("DELETE", `/api/marketing/contacts/${contactId}/tags/${tag.id}`);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/contacts"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/marketing/tags"] });
+      setOpen(false);
+    } catch (e: unknown) {
+      toast({ title: "Couldn't update tags", description: e instanceof Error ? e.message : "", variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div data-testid="section-contact-tags">
+      <div className="text-xs mb-1" style={{ color: "var(--lux-text-muted)" }}>Tags</div>
+      <div className="flex flex-wrap items-center gap-1">
+        {tags.map((t) => (
+          <span
+            key={t.id}
+            className="text-[11px] pl-1.5 pr-1 py-0.5 rounded text-white inline-flex items-center gap-1"
+            style={{ background: t.color }}
+            data-testid={`tag-${t.id}`}
+          >
+            {t.name}
+            <button
+              type="button"
+              onClick={() => change("remove", t)}
+              disabled={busy}
+              aria-label={`Remove tag ${t.name}`}
+              className="opacity-80 hover:opacity-100"
+              data-testid={`button-remove-tag-${t.id}`}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        {available.length > 0 && (
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                disabled={busy}
+                className="text-[11px] px-1.5 py-0.5 rounded inline-flex items-center gap-1"
+                style={{ border: "1px dashed var(--lux-border)", color: "var(--lux-text-muted)" }}
+                data-testid="button-add-tag"
+              >
+                <Plus className="w-3 h-3" /> Add tag
+              </button>
+            </PopoverTrigger>
+            <PopoverContent className="w-56 p-1" align="start">
+              {available.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => change("add", t)}
+                  className="w-full text-left text-sm px-2 py-1.5 rounded hover:bg-[var(--lux-bg)] inline-flex items-center gap-2"
+                  data-testid={`option-add-tag-${t.id}`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ background: t.color }} />
+                  {t.name}
+                </button>
+              ))}
+            </PopoverContent>
+          </Popover>
+        )}
+        {tags.length === 0 && available.length === 0 && (
+          <span className="text-xs" style={{ color: "var(--lux-text-muted)" }}>No tags for this brand yet.</span>
+        )}
+      </div>
     </div>
   );
 }

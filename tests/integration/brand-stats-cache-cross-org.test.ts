@@ -21,7 +21,7 @@ import { randomUUID } from "crypto";
 import { storage, invalidateBrandStatsCache } from "../../server/storage";
 import { db } from "../../server/db";
 import {
-  orgs, brands, clientContacts, contactActivities, companies, marketingProspects,
+  orgs, brands, clientContacts, contactActivities, companies, marketingProspects, marketingCompanies,
 } from "@shared/schema";
 import { inArray } from "drizzle-orm";
 
@@ -64,6 +64,8 @@ afterAll(async () => {
     await db.delete(companies).where(inArray(companies.brandId, brandIds));
     await db.delete(brands).where(inArray(brands.id, brandIds));
   }
+  // createProspect auto-links a company from a work-email domain.
+  await db.delete(marketingCompanies).where(inArray(marketingCompanies.orgId, [ORG_A, ORG_B]));
   await db.delete(orgs).where(inArray(orgs.id, [ORG_A, ORG_B]));
   invalidateBrandStatsCache(ORG_A);
   invalidateBrandStatsCache(ORG_B);

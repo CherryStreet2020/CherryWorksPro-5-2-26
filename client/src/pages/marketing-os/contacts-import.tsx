@@ -35,20 +35,19 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { ContactImportPreset } from "@shared/schema";
 
+// Only fields a marketing contact can store. (Role, Twitter URL and Lead
+// Status used to be offered here but were thrown away on import.)
 const ALLOWED_COLUMNS: { value: string; label: string; required?: boolean }[] = [
   { value: "firstName",     label: "First Name",   required: true },
   { value: "lastName",      label: "Last Name",    required: true },
   { value: "email",         label: "Email" },
   { value: "phone",         label: "Phone" },
   { value: "title",         label: "Job Title" },
-  { value: "role",          label: "Role" },
   { value: "companyName",   label: "Company" },
   { value: "location",      label: "Location" },
   { value: "linkedinUrl",   label: "LinkedIn URL" },
-  { value: "twitterUrl",    label: "Twitter URL" },
   { value: "notes",         label: "Notes" },
   { value: "lifecycleStage",label: "Lifecycle Stage" },
-  { value: "leadStatus",    label: "Lead Status" },
   { value: "source",        label: "Source" },
 ];
 
@@ -127,7 +126,6 @@ const COLUMN_SYNONYMS: Record<string, string> = {
   title:        "title",
   jobtitle:     "title",
   position:     "title",
-  role:         "role",
   company:      "companyName",
   companyname:  "companyName",
   organization: "companyName",
@@ -139,17 +137,12 @@ const COLUMN_SYNONYMS: Record<string, string> = {
   country:      "location",
   linkedin:     "linkedinUrl",
   linkedinurl:  "linkedinUrl",
-  twitter:      "twitterUrl",
-  twitterurl:   "twitterUrl",
-  x:            "twitterUrl",
   notes:        "notes",
   note:         "notes",
   comments:     "notes",
   lifecycle:    "lifecycleStage",
   lifecyclestage: "lifecycleStage",
   stage:        "lifecycleStage",
-  leadstatus:   "leadStatus",
-  status:       "leadStatus",
   source:       "source",
   leadsource:   "source",
 };

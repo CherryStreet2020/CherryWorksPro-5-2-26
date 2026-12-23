@@ -41,7 +41,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { MarketingOsTabs } from "@/components/marketing-os/marketing-os-tabs";
 import { BrandBadge } from "@/components/marketing-os/brand-badge";
-import { ACTIVITY_TYPE_LABELS } from "./contact-detail";
+import { ACTIVITY_TYPE_LABELS } from "@/lib/marketing-activity-types";
 import type { ContactActivity } from "@shared/schema";
 
 type ActivityRow = ContactActivity & {

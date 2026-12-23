@@ -32,7 +32,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { EmailPreview } from "@/components/marketing-os/premium/email-preview";
+import { SentEmailPreview } from "@/components/marketing-os/sent-email-preview";
 import { MarketingOsTabs } from "@/components/marketing-os/marketing-os-tabs";
 import { BrandBadge } from "@/components/marketing-os/brand-badge";
 import type {
@@ -249,7 +249,7 @@ export default function SequencesPage() {
                           <Button size="sm" variant="ghost" onClick={() => { setManagingId(s.id); setEditingId(null); setCreating(false); }} data-testid={`button-manage-sequence-${s.id}`} title="Manage enrollments">
                             <Users className="w-3.5 h-3.5" />
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => { setEditingId(s.id); setCreating(false); }} data-testid={`button-edit-sequence-${s.id}`}>
+                          <Button size="sm" variant="ghost" onClick={() => { setEditingId(s.id); setCreating(false); }} title="Edit" data-testid={`button-edit-sequence-${s.id}`}>
                             <Pencil className="w-3.5 h-3.5" />
                           </Button>
                           <Button
@@ -261,7 +261,7 @@ export default function SequencesPage() {
                           >
                             <AlertTriangle className="w-3.5 h-3.5" />
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setDeleting(s)} data-testid={`button-delete-sequence-${s.id}`}>
+                          <Button size="sm" variant="ghost" onClick={() => setDeleting(s)} title="Delete" data-testid={`button-delete-sequence-${s.id}`}>
                             <Trash2 className="w-3.5 h-3.5" style={{ color: "var(--mc-red)" }} />
                           </Button>
                         </div>
@@ -588,8 +588,7 @@ function SequenceEditor({
     );
   }
 
-  const previewBody = activeStep?.body.trim() ||
-    "Start typing this step's message and the inbox preview will mirror it live.";
+  const previewBody = activeStep?.body ?? "";
 
   return (
     <Card className="border-0" style={{ background: "var(--lux-surface)", boxShadow: "var(--lux-card-shadow)" }} data-testid={isCreating ? "form-create-sequence" : "form-edit-sequence"}>
@@ -809,17 +808,16 @@ function SequenceEditor({
             <div className="mb-3 text-xs font-medium" style={{ color: "var(--lux-text-muted)" }}>
               Live preview · Step {activeStepIdx + 1}
             </div>
-            <EmailPreview
-              fromName={form.fromName || "Sender name"}
-              fromEmail={form.fromEmail || "sender@example.com"}
-              subject={activeStep?.subject || "(no subject)"}
+            <SentEmailPreview
+              fromName={form.fromName}
+              fromEmail={form.fromEmail}
+              replyTo={form.replyTo}
+              subject={activeStep?.subject ?? ""}
               body={previewBody}
-              ctaLabel="Reply"
-              signatureName={form.replyTo ? `Reply: ${form.replyTo}` : "Reply"}
-              signatureTitle={
+              timing={
                 activeStepIdx === 0
-                  ? "Sends on enrollment"
-                  : `Waits ${activeStep?.delayDays ?? 0} day${(activeStep?.delayDays ?? 0) === 1 ? "" : "s"} after previous step`
+                  ? "Sends as soon as a contact is enrolled"
+                  : `Sends ${activeStep?.delayDays ?? 0} day${(activeStep?.delayDays ?? 0) === 1 ? "" : "s"} after the previous step`
               }
             />
           </div>
@@ -887,10 +885,19 @@ function DeleteSequenceDialog({
 }
 
 // ── Task #208: Enrollments panel ────────────────────────────────────
+const ENROLLMENT_STATUS_LABELS: Record<string, string> = {
+  active: "Active",
+  paused: "Paused",
+  completed: "Finished",
+  removed: "Removed",
+};
+
 function EnrollmentsPanel({ sequence, brandId }: { sequence: MarketingSequence; brandId: string }) {
   const { toast } = useToast();
   const [openEnrollContacts, setOpenEnrollContacts] = useState(false);
   const [openEnrollSegment, setOpenEnrollSegment] = useState(false);
+  // The enrollment waiting for "Remove" to be confirmed.
+  const [confirmRemove, setConfirmRemove] = useState<{ id: string; name: string } | null>(null);
 
   const { data: enrollments = [], isLoading } = useQuery<EnrollmentRow[]>({
     queryKey: ["/api/marketing/sequences", sequence.id, "enrollments"],
@@ -989,7 +996,7 @@ function EnrollmentsPanel({ sequence, brandId }: { sequence: MarketingSequence; 
                     </td>
                     <td className="px-4 py-2" data-testid={`text-enrollment-status-${r.id}`}>
                       <span className="text-xs" style={{ color: r.status === "active" ? "var(--lux-text)" : "var(--lux-text-muted)" }}>
-                        {r.status}
+                        {ENROLLMENT_STATUS_LABELS[r.status] ?? r.status}
                       </span>
                     </td>
                     <td className="px-4 py-2" style={{ color: "var(--lux-text-muted)" }}>
@@ -1009,7 +1016,7 @@ function EnrollmentsPanel({ sequence, brandId }: { sequence: MarketingSequence; 
                             <Play className="w-3.5 h-3.5" />
                           </Button>
                         ) : null}
-                        <Button size="sm" variant="ghost" onClick={() => remove(r.id)} data-testid={`button-remove-enrollment-${r.id}`} title="Remove">
+                        <Button size="sm" variant="ghost" onClick={() => setConfirmRemove({ id: r.id, name: formatName(r) })} data-testid={`button-remove-enrollment-${r.id}`} title="Remove from sequence">
                           <Trash2 className="w-3.5 h-3.5" style={{ color: "var(--mc-red)" }} />
                         </Button>
                       </div>
@@ -1036,6 +1043,25 @@ function EnrollmentsPanel({ sequence, brandId }: { sequence: MarketingSequence; 
           onClose={() => setOpenEnrollSegment(false)}
         />
       )}
+      <AlertDialog open={!!confirmRemove} onOpenChange={(o) => { if (!o) setConfirmRemove(null); }}>
+        <AlertDialogContent data-testid="dialog-confirm-remove-enrollment">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {confirmRemove?.name} from this sequence?</AlertDialogTitle>
+            <AlertDialogDescription>
+              They won't get any more emails from "{sequence.name}". Emails already sent stay on their timeline, but this sequence's open and click counts will no longer include them.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-remove-enrollment">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => { if (confirmRemove) void remove(confirmRemove.id); setConfirmRemove(null); }}
+              data-testid="button-confirm-remove-enrollment"
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }
