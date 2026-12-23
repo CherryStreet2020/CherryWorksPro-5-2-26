@@ -76,7 +76,8 @@ export default function ContactsListPage() {
   const [, setLocation] = useLocation();
 
   // ── filter state ──────────────────────────────────────────────────────
-  const [searchTerm, setSearchTerm]       = useState("");
+  // The URL carries the search (below), so a refresh or Back keeps it.
+  const [searchTerm, setSearchTerm]       = useState(() => params.get("search") ?? "");
   const [lifecycleStage, setLifecycleStage] = useState<string>("all");
   const [selected, setSelected]           = useState<Set<string>>(new Set());
   // Sprint 2d: tag filter is multi-select with AND/intersection semantics
