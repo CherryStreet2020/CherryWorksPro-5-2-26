@@ -815,11 +815,9 @@ app.post("/api/v1/invoices", apiWriteRateLimit, requireApiKey, async (req, res) 
       exchangeRate = rateResult.rateStr;
     }
 
-    const invoiceNumber = await storage.getNextInvoiceNumber(orgId);
     const invoice = await storage.createInvoice({
       orgId,
       clientId: parsed.clientId,
-      number: invoiceNumber,
       status: "DRAFT",
       issuedDate: parsed.issuedDate,
       dueDate: parsed.dueDate,
@@ -830,6 +828,7 @@ app.post("/api/v1/invoices", apiWriteRateLimit, requireApiKey, async (req, res) 
       currency: parsed.currency,
       exchangeRate,
     });
+    const invoiceNumber = invoice.number;
 
     await storage.createAuditLog({
       orgId,

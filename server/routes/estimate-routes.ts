@@ -290,7 +290,6 @@ app.post("/api/estimates/:id/convert-to-invoice", requireManagerOrAbove, async (
     if (est.status !== "ACCEPTED") return res.status(400).json({ message: "Only ACCEPTED estimates can be converted to invoices" });
 
     const org = await storage.getOrg(orgId);
-    const invoiceNumber = await storage.getNextInvoiceNumber(orgId);
     const today = new Date().toISOString().split("T")[0];
     const defaultTerms = org?.defaultPaymentTermsDays || 30;
     const dueDate = new Date(Date.now() + defaultTerms * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
@@ -317,7 +316,6 @@ app.post("/api/estimates/:id/convert-to-invoice", requireManagerOrAbove, async (
     const invoice = await storage.createInvoice({
       orgId,
       clientId: est.clientId,
-      number: invoiceNumber,
       status: "DRAFT",
       issuedDate: today,
       dueDate,
@@ -327,6 +325,7 @@ app.post("/api/estimates/:id/convert-to-invoice", requireManagerOrAbove, async (
       taxRate: est.taxRate || "0",
       sourceEstimateId: est.id,
     });
+    const invoiceNumber = invoice.number;
 
     for (const line of estLines) {
       await storage.createInvoiceLine({
