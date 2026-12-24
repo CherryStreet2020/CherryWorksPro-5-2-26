@@ -3,6 +3,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 vi.mock("../../server/db", () => ({ db: {} }));
 vi.mock("../../server/storage", () => ({ storage: {} }));
 
+// No body is known to break the parser (deep nesting did, before parse5 8.1.1),
+// so a marked body stands in for one that does.
+const UNPARSEABLE = "<!--unparseable-->";
+vi.mock("parse5", async (importOriginal) => {
+  const real = await importOriginal<typeof import("parse5")>();
+  const parse = ((html: string, options?: object) => {
+    if (html.startsWith("<!--unparseable-->")) throw new RangeError("Maximum call stack size exceeded");
+    return real.parse(html, options);
+  }) as typeof real.parse;
+  return { ...real, parse };
+});
+
 import {
   MAX_TRACKED_LINKS,
   isTrackingToken,
@@ -414,15 +426,17 @@ describe("link rewriting matches an HTML parser", () => {
     }
   });
 
+  it("parses very deep nesting", () => {
+    const html = `${"<template>".repeat(40_000)}`;
+    expect(withTracking(html, TOKEN).links).toEqual([]);
+  });
+
   it("throws, once per body, on a body the parser cannot handle", () => {
-    // Deep enough to overflow the stack however the parser was optimised:
-    // once earlier tests warm parse5 up, V8's optimised frames are smaller
-    // and ~5k levels can fit (it did on Windows), so the body would parse.
-    const deep = "<template>".repeat(40_000);
-    expect(() => withTracking(deep, TOKEN)).toThrow();
+    const bad = `${UNPARSEABLE}<a href="https://r.test/">r</a>`;
+    expect(() => withTracking(bad, TOKEN)).toThrow();
     // Remembered: the next recipient fails fast instead of re-parsing.
     const started = Date.now();
-    expect(() => withTracking(deep, "ZbCdEfGhIjKlMnOpQrStUvWxYz012345")).toThrow();
+    expect(() => withTracking(bad, "ZbCdEfGhIjKlMnOpQrStUvWxYz012345")).toThrow();
     expect(Date.now() - started).toBeLessThan(50);
     // A different body parses normally afterwards.
     expect(withTracking(`<a href="https://r.test/">r</a>`, TOKEN).links).toEqual(["https://r.test/"]);
