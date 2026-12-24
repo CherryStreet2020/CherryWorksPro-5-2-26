@@ -42,6 +42,9 @@ function CellEditor({
   const origCost = useRef(localCost);
 
   const saveMutation = useMutation({
+    // One save at a time per cell: leaving both boxes quickly sends two, and they
+    // would collide on the server and lose the second.
+    scope: { id: `rate-matrix-${projectId}-${userId}-${serviceId}` },
     mutationFn: (body: { userId: string; serviceId: string; billRate: number | null; costRate: number | null }) =>
       apiRequest("PUT", `/api/admin/rate-matrix/${projectId}/cell`, body),
     onSuccess: () => {
