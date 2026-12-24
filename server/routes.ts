@@ -5,7 +5,7 @@ import { startupState } from "./startup-orchestrator";
 import type { Express, Request, Response, NextFunction } from "express";
 import type { Server } from "http";
 import session from "express-session";
-import connectPgSimple from "connect-pg-simple";
+import { SignOutSafeSessionStore } from "./session-store";
 import { pool } from "./db";
 import { randomBytes, randomUUID } from "crypto";
 import { isProduction, apiLimiter, tenantRateLimiter, invoiceSendLimiter, paymentLimiter, importLimiter, getRateLimitInfo, requirePlatformOperator } from "./routes/middleware";
@@ -156,15 +156,13 @@ export async function registerRoutes(
   // Ahead of the session + global /api limiters on purpose (see the file).
   registerMarketingTrackingRoutes(app);
 
-  const PgStore = connectPgSimple(session);
-
   if (isProduction && !process.env.SESSION_SECRET) {
     throw new Error("SESSION_SECRET environment variable is required in production");
   }
   const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("hex");
 
   const sessionMiddleware = session({
-    store: new PgStore({
+    store: new SignOutSafeSessionStore({
       pool,
       createTableIfMissing: true,
       tableName: "session",
