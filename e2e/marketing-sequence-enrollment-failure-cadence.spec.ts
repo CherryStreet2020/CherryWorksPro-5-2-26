@@ -56,7 +56,10 @@ import {
   MAX_SEND_ATTEMPTS,
   processScheduledSequenceEnrollments,
 } from "../server/marketing/scheduled-send";
-import { maskRecipient } from "../server/email/failure-tracker";
+import {
+  maskRecipient,
+  resetMaskedRecipientSuppressionCacheForTests,
+} from "../server/email/failure-tracker";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
 const ADMIN_EMAIL = "admin.test@cwpro.dev";
@@ -119,7 +122,7 @@ async function loadSequenceAttempts(
   const { rows } = await pool.query<AttemptRow>(
     `SELECT step_index, attempt_number, status, error_code
        FROM email_send_attempts
-       WHERE sequence_id = $1 AND contact_id = $2
+       WHERE sequence_id = $1 AND prospect_id = $2
        ORDER BY step_index ASC, attempt_number ASC`,
     [sequenceId, contactId],
   );
@@ -133,7 +136,7 @@ async function loadEmailSentActivityCount(
   const { rows } = await pool.query<{ n: string }>(
     `SELECT COUNT(*)::text AS n
        FROM contact_activities
-       WHERE contact_id = $1
+       WHERE prospect_id = $1
          AND type = 'email_sent'
          AND payload->>'sequence_id' = $2`,
     [contactId, sequenceId],
@@ -236,7 +239,7 @@ test.describe("Marketing OS — sequence enrollment cadence on delivery failure"
     // Resolve orgId from the contact (the brand response shape varies
     // between routes, but the contact row always carries org_id).
     const { rows: contactRows } = await pool.query<{ org_id: string }>(
-      `SELECT org_id FROM client_contacts WHERE id = $1`,
+      `SELECT org_id FROM marketing_prospects WHERE id = $1`,
       [contact.id],
     );
     expect(contactRows.length).toBe(1);
@@ -316,7 +319,7 @@ test.describe("Marketing OS — sequence enrollment cadence on delivery failure"
     // ── Enroll the contact.
     const enrollRes = await request.post(
       `${BASE}/api/marketing/sequences/${sequence.id}/enrollments`,
-      { data: { contactIds: [contact.id] }, headers },
+      { data: { prospectIds: [contact.id] }, headers },
     );
     expect(enrollRes.status()).toBe(201);
 
@@ -326,12 +329,12 @@ test.describe("Marketing OS — sequence enrollment cadence on delivery failure"
     expect(listRes.status()).toBe(200);
     const listed = (await listRes.json()) as Array<{
       id: string;
-      contactId: string;
+      prospectId: string;
       currentStepIndex: number;
       status: string;
       nextSendAt: string | null;
     }>;
-    const enrollment = listed.find((e) => e.contactId === contact.id);
+    const enrollment = listed.find((e) => e.prospectId === contact.id);
     expect(enrollment, "enrollment row visible via API").toBeDefined();
     expect(enrollment!.status).toBe("active");
     expect(enrollment!.currentStepIndex).toBe(0);
@@ -340,6 +343,9 @@ test.describe("Marketing OS — sequence enrollment cadence on delivery failure"
     //  TICK 1 — step 0 must FAIL (suppressed) but cadence still ticks:
     //  the enrollment advances to step 1 with nextSendAt = t0 + 5 days.
     // ════════════════════════════════════════════════════════════════
+    // The block was added through the server; an earlier spec in this worker
+    // may have loaded the list into this process already, so read it again.
+    resetMaskedRecipientSuppressionCacheForTests();
     const t0 = new Date();
     const tick1 = await processScheduledSequenceEnrollments(t0);
     // The worker counts failed sends in `errors`, not `sent`.
@@ -410,12 +416,12 @@ test.describe("Marketing OS — sequence enrollment cadence on delivery failure"
     );
     expect(listAfterRes.status()).toBe(200);
     const listedAfter = (await listAfterRes.json()) as Array<{
-      contactId: string;
+      prospectId: string;
       currentStepIndex: number;
       status: string;
       nextSendAt: string | null;
     }>;
-    const enrollmentAfter = listedAfter.find((e) => e.contactId === contact.id);
+    const enrollmentAfter = listedAfter.find((e) => e.prospectId === contact.id);
     expect(enrollmentAfter, "enrollment still listed via API").toBeDefined();
     expect(enrollmentAfter!.status).toBe("completed");
     expect(enrollmentAfter!.currentStepIndex).toBe(2);

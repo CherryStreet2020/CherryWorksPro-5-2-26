@@ -137,6 +137,12 @@ export async function cleanupE2EBrandPollution(
       `DELETE FROM marketing_sequences    WHERE brand_id = ANY($1::varchar[])`,
       [brandIds],
     );
+    // Contacts and companies live in their own marketing tables and also point
+    // at the brand. Contacts go first; their tags, activity and enrollments
+    // follow by cascade.
+    for (const table of ["marketing_chat_conversations", "marketing_prospects", "marketing_companies"]) {
+      await client.query(`DELETE FROM ${table} WHERE brand_id = ANY($1::varchar[])`, [brandIds]);
+    }
     const r9 = await client.query(
       `DELETE FROM brands                 WHERE id       = ANY($1::varchar[])`,
       [brandIds],

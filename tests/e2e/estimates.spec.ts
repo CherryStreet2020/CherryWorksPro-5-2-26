@@ -1,13 +1,13 @@
 import { test, expect } from "../helpers/po/fixtures";
-import { postJson, patchJson, delReq, seedClient } from "./_helpers";
+import { dayFromNow, postJson, patchJson, delReq, seedClient } from "./_helpers";
 
 test("admin creates estimate, sends, checks public view", async ({ isolatedOrg, request }) => {
   const client = await seedClient(isolatedOrg);
 
   const createRes = await postJson(isolatedOrg, "/api/estimates", {
     clientId: client.id,
-    issuedDate: "2026-03-04",
-    expiryDate: "2026-04-04",
+    issuedDate: dayFromNow(0),
+    expiryDate: dayFromNow(30),
     taxRate: 5,
     lines: [
       { description: "E2E Test Service", quantity: 8, unitRate: 200 },
@@ -46,7 +46,7 @@ test("public decline works on SENT estimate", async ({ isolatedOrg, request }) =
 
   const createRes = await postJson(isolatedOrg, "/api/estimates", {
     clientId: client.id,
-    issuedDate: "2026-03-04",
+    issuedDate: dayFromNow(0),
     lines: [{ description: "Decline test", quantity: 1, unitRate: 100 }],
   });
   const est = await createRes.json();
@@ -68,7 +68,7 @@ test("recurring templates CRUD", async ({ isolatedOrg }) => {
   const createRes = await postJson(isolatedOrg, "/api/recurring-templates", {
     clientId: client.id,
     frequency: "QUARTERLY",
-    nextIssueDate: "2026-04-01",
+    nextIssueDate: dayFromNow(30),
     templateLines: [
       { description: "Quarterly review", quantity: 20, unitRate: 175 },
     ],

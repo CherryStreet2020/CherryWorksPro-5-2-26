@@ -17,10 +17,9 @@ process.env.VITE_MARKETING_OS_ENABLED = "true";
 
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 async function login(request: APIRequestContext) {
   const r = await request.post(`${BASE}/api/auth/login`, {
@@ -90,11 +89,11 @@ test.describe("Marketing OS — segments smoke (Sprint 2e)", () => {
     const buyer = await buyerRes.json();
 
     const a1 = await request.post(`${BASE}/api/marketing/contacts/bulk-tag`, {
-      headers, data: { brandId: brand.id, contactIds: [c1.id, c2.id], tagIds: [vip.id], op: "assign" },
+      headers, data: { brandId: brand.id, prospectIds: [c1.id, c2.id], tagIds: [vip.id], op: "assign" },
     });
     expect(a1.status()).toBe(200);
     const a2 = await request.post(`${BASE}/api/marketing/contacts/bulk-tag`, {
-      headers, data: { brandId: brand.id, contactIds: [c1.id], tagIds: [buyer.id], op: "assign" },
+      headers, data: { brandId: brand.id, prospectIds: [c1.id], tagIds: [buyer.id], op: "assign" },
     });
     expect(a2.status()).toBe(200);
 
@@ -116,7 +115,7 @@ test.describe("Marketing OS — segments smoke (Sprint 2e)", () => {
     const list = await listRes.json();
     const found = (list as Array<{ id: string; contactCount: number }>).find((s) => s.id === seg.id);
     expect(found).toBeDefined();
-    expect(found.contactCount).toBe(1);
+    expect(found!.contactCount).toBe(1);
 
     // ── GET single ────────────────────────────────────────────────────
     const oneRes = await request.get(`${BASE}/api/marketing/segments/${seg.id}`);

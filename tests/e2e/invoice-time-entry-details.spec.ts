@@ -13,6 +13,7 @@
  */
 import { test, expect } from "../helpers/po/fixtures";
 import {
+  dayFromNow,
   seedClient,
   seedProject,
   addProjectMember,
@@ -162,12 +163,9 @@ test("PDF pagination: many detail rows produce a multi-page PDF without throwing
   const project = await seedProject(isolatedOrg, client.id, { name: "Pagination Co" });
   await addProjectMember(isolatedOrg, project.id, isolatedOrg.userId, 150);
 
-  const baseDate = new Date("2025-09-01T12:00:00Z");
-  const fmt = (d: Date) => d.toISOString().slice(0, 10);
   for (let i = 0; i < 60; i++) {
-    const d = new Date(baseDate.getTime() + i * 24 * 60 * 60 * 1000);
     await seedTimeEntry(isolatedOrg, project.id, {
-      date: fmt(d),
+      date: dayFromNow(i - 70),
       minutes: 60,
       billable: true,
       notes: `PAG-${100 + i} entry ${i}`,
@@ -316,6 +314,10 @@ test("org logo upload persists to object storage, serves publicly, and luxury PD
       },
     },
   });
+  test.skip(
+    !uploadRes.ok() && !process.env.PUBLIC_OBJECT_SEARCH_PATHS,
+    "Needs object storage: PUBLIC_OBJECT_SEARCH_PATHS is not set",
+  );
   expect(
     uploadRes.ok(),
     `org logo upload failed: ${uploadRes.status()} ${await uploadRes.text()}`,

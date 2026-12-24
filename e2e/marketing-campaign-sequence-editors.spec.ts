@@ -29,10 +29,9 @@ process.env.VITE_MARKETING_OS_ENABLED = "true";
 
 import { test, expect, type APIRequestContext, type Locator } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 /** The email body, which the preview renders inside its sandboxed frame. */
 const bodyOf = (preview: Locator) => preview.frameLocator('[data-testid="frame-email-body"]').locator("body");
@@ -149,15 +148,18 @@ test.describe("Marketing OS — campaign + sequence editor end-to-end", () => {
     // Hydrate auth + entitlements so AdminRoute and marketing route gate both pass
     // before we navigate to the editor (the route only registers when
     // useEntitlement("marketing_os") has resolved with active=true).
-    await page.goto("/");
-    await page.waitForResponse(
-      (r) => r.url().includes("/api/auth/me") && r.status() === 200,
-      { timeout: 15_000 },
-    );
-    await page.waitForResponse(
-      (r) => r.url().includes("/api/me/entitlements") && r.status() === 200,
-      { timeout: 15_000 },
-    );
+    // Listen first: these responses usually arrive before goto() resolves.
+    await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().includes("/api/auth/me") && r.status() === 200,
+        { timeout: 15_000 },
+      ),
+      page.waitForResponse(
+        (r) => r.url().includes("/api/me/entitlements") && r.status() === 200,
+        { timeout: 15_000 },
+      ),
+      page.goto("/"),
+    ]);
     // Use a single-shot navigation+wait helper so both auth and entitlements
     // resolve under the page we're actually asserting against (page.goto reloads
     // the SPA, so any "wait once" we did on / does not carry forward).

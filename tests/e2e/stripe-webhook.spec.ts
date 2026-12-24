@@ -15,21 +15,15 @@ function generateStripeSignature(payload: string, secret: string): string {
 // server is configured with.
 const WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "whsec_test_secret_for_e2e";
 
+test.skip(
+  !process.env.STRIPE_SECRET_KEY || !process.env.STRIPE_WEBHOOK_SECRET,
+  "Needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET (made-up values will do, the same for the app and the tests)",
+);
+
 test("webhook checkout.session.completed applies payment and updates invoice status", async ({
   isolatedOrg,
   request,
 }) => {
-  if (!process.env.STRIPE_WEBHOOK_SECRET || !process.env.STRIPE_SECRET_KEY) {
-    test.skip(true, "Stripe webhook secret not configured in this env");
-  }
-  // Pre-existing infra issue (not a #460 regression): the dev workflow's pg
-  // pool (size 20) is shared with the marketing-scheduled-send tick which
-  // can hold all connections, causing handleInvoiceCheckoutCompleted to hit
-  // a `timeout exceeded when trying to connect`. Signature validation works
-  // (verified on a clean pool); the bizlogic asserts pass once the pool
-  // drains. Re-enable once pool sizing is decoupled from the scheduler.
-  test.fixme(true, "Connection-pool starvation under e2e workflow — see follow-up");
-
   const { invoice, publicToken } = await seedSentInvoice(isolatedOrg);
   const total = Number(invoice.total);
   const amountCents = Math.round(total * 100);

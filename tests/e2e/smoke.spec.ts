@@ -1,5 +1,6 @@
 import { test, expect } from "../helpers/po/fixtures";
 import {
+  dayFromNow,
   postJson,
   patchJson,
   loginPageAsIso,
@@ -22,7 +23,7 @@ test("login, create time entry, generate invoice, verify total, check PDF", asyn
   const project = await seedProject(isolatedOrg, client.id);
   await addProjectMember(isolatedOrg, project.id, isolatedOrg.userId, 150);
   await seedTimeEntry(isolatedOrg, project.id, {
-    date: "2026-02-25",
+    date: dayFromNow(-2),
     minutes: 120,
     billable: true,
     notes: "Smoke test entry",
@@ -51,7 +52,7 @@ test("invoice editor: add line, set discount+tax, send, partial+final payment", 
   const project = await seedProject(isolatedOrg, client.id);
   await addProjectMember(isolatedOrg, project.id, isolatedOrg.userId, 150);
   await seedTimeEntry(isolatedOrg, project.id, {
-    date: "2026-02-26",
+    date: dayFromNow(-1),
     minutes: 60,
     billable: true,
     notes: "E2E invoice editor test entry",
@@ -97,7 +98,7 @@ test("invoice editor: add line, set discount+tax, send, partial+final payment", 
   const payRes1 = await postJson(isolatedOrg, "/api/payments", {
     invoiceId,
     amount: partialAmount,
-    date: "2026-03-01",
+    date: dayFromNow(0),
     method: "CHECK",
   });
   expect(payRes1.ok()).toBeTruthy();
@@ -112,7 +113,7 @@ test("invoice editor: add line, set discount+tax, send, partial+final payment", 
   const payRes2 = await postJson(isolatedOrg, "/api/payments", {
     invoiceId,
     amount: Number(outstanding.toFixed(2)),
-    date: "2026-03-02",
+    date: dayFromNow(0),
     method: "WIRE",
   });
   expect(payRes2.ok()).toBeTruthy();

@@ -111,6 +111,25 @@ export async function startSmtpSink(): Promise<SmtpSink> {
   };
 }
 
+/**
+ * Send mail that a spec dispatches from its own process to a sink. With no
+ * SMTP_* set, the app would use the public Ethereal test inbox instead.
+ */
+export async function useSmtpSinkForThisProcess(): Promise<SmtpSink> {
+  const sink = await startSmtpSink();
+  process.env.SMTP_HOST = "127.0.0.1";
+  process.env.SMTP_PORT = String(sink.port);
+  process.env.SMTP_USER = "sink";
+  process.env.SMTP_PASS = "sink";
+  return {
+    ...sink,
+    async close() {
+      for (const key of ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[key];
+      await sink.close();
+    },
+  };
+}
+
 /** Decode a quoted-printable body part (soft line breaks + =XX escapes). */
 export function decodeQuotedPrintable(s: string): string {
   const bytes = s

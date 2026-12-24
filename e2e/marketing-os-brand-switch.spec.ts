@@ -22,10 +22,9 @@ process.env.VITE_MARKETING_OS_ENABLED = "true";
 
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 async function login(request: APIRequestContext) {
   const r = await request.post(`${BASE}/api/auth/login`, {
@@ -45,7 +44,7 @@ async function uiLogin(page: Page) {
   await page.fill('[data-testid="input-email"]', ADMIN_EMAIL);
   await page.fill('[data-testid="input-password"]', ADMIN_PASS);
   await page.click('[data-testid="button-login"]');
-  await page.waitForLoadState("networkidle", { timeout: 15000 });
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 }
 
 const RUN = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;

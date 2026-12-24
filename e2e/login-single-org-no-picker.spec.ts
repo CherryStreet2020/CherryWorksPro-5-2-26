@@ -11,8 +11,7 @@
 import { test, expect } from "@playwright/test";
 import {
   ADMIN_EMAIL,
-  PRIMARY_ADMIN_PASS,
-  FALLBACK_ADMIN_PASS,
+  ADMIN_PASS,
 } from "../tests/helpers/po/auth";
 
 test.describe("Login — single-org admin", () => {
@@ -47,22 +46,8 @@ test.describe("Login — single-org admin", () => {
     });
 
     await page.fill('[data-testid="input-email"]', ADMIN_EMAIL);
-    await page.fill('[data-testid="input-password"]', PRIMARY_ADMIN_PASS);
+    await page.fill('[data-testid="input-password"]', ADMIN_PASS);
     await page.click('[data-testid="button-login"]');
-
-    // Mirror the password fallback in `tests/helpers/po/auth.ts`
-    // (`loginViaPage`): if the seeded admin password has been reset
-    // to `admin123` by a previous run, retry with the fallback before
-    // the picker assertions below.
-    if (
-      await page
-        .locator('[data-testid="text-login-error"]')
-        .isVisible()
-        .catch(() => false)
-    ) {
-      await page.fill('[data-testid="input-password"]', FALLBACK_ADMIN_PASS);
-      await page.click('[data-testid="button-login"]');
-    }
 
     // The user should land off /login without ever passing through the
     // picker UI.

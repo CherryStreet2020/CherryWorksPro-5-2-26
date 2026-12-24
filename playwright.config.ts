@@ -77,8 +77,10 @@ export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
   globalTeardown: "./e2e/global-teardown.ts",
-  timeout: 30_000,
-  expect: { timeout: 8_000 },
+  // Generous on purpose: the dev server compiles each page on its first visit,
+  // which can take 10-20 s. A real failure still fails, it just waits longer.
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
   retries: 0,
   reporter: [
     ["line"],
@@ -88,8 +90,8 @@ export default defineConfig({
   shard: parseShard(),
   use: {
     baseURL: `http://localhost:${process.env.PORT || 5000}`,
-    actionTimeout: 8_000,
-    navigationTimeout: 15_000,
+    actionTimeout: 15_000,
+    navigationTimeout: 45_000,
   },
   projects: [
     {

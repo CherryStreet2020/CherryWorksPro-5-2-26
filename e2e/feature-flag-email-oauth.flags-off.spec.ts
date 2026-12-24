@@ -63,7 +63,7 @@ test.describe("EMAIL_OAUTH_ENABLED=false (against the dedicated flag-off web ser
     await page.fill('[data-testid="input-email"]', email);
     await page.fill('[data-testid="input-password"]', password);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => undefined);
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     await page.goto("/settings");
     await page

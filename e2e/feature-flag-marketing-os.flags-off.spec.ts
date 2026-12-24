@@ -55,7 +55,7 @@ test.describe("MARKETING_OS_ENABLED=false (against the dedicated flag-off web se
     await page.fill('[data-testid="input-email"]', email);
     await page.fill('[data-testid="input-password"]', password);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => undefined);
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     await page.goto("/");
     await expect(
@@ -83,7 +83,7 @@ test.describe("MARKETING_OS_ENABLED=false (against the dedicated flag-off web se
     await page.fill('[data-testid="input-email"]', email);
     await page.fill('[data-testid="input-password"]', password);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => undefined);
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     const resp = await page.goto("/marketing/contacts", { waitUntil: "domcontentloaded" });
     // Client-side router still mounts the SPA shell, but the marketing

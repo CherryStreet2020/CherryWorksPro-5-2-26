@@ -39,27 +39,14 @@ process.env.MARKETING_OS_ENABLED = "true";
 process.env.VITE_MARKETING_OS_ENABLED = "true";
 // Force the SMTP transport branch in selectTransport so a Cherry-Street
 // org that's been wired to OAuth in some other branch of the test DB
-// can't trip us into MissingMailboxError. The SMTP transport gracefully
-// returns a "noop" send result when no SMTP creds are configured, which
-// is exactly what we want for a worker assertion that doesn't care
-// about the underlying provider.
+// can't trip us into MissingMailboxError.
 process.env.EMAIL_OAUTH_ENABLED = "false";
-// Wipe any inherited SMTP env so the env-level nodemailer transporter
-// inside this spec's process resolves to "no SMTP configured" and
-// SmtpTransport short-circuits to its noop branch (transport='noop',
-// ok:false). Without this the worker would attempt a real Office365
-// authentication against the workspace's SMTP credentials and fail
-// with `Authentication unsuccessful`, which would mask cadence bugs
-// behind transient SMTP failures. We delete (rather than set "") so
-// `if (smtpHost && smtpPort && smtpUser && smtpPass)` short-circuits
-// regardless of how createEnvTransporter is checking.
-delete process.env.SMTP_HOST;
-delete process.env.SMTP_PORT;
-delete process.env.SMTP_USER;
-delete process.env.SMTP_PASS;
+// The worker runs in this process, so its mail goes to a local sink (see
+// beforeAll).
 
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
+import { useSmtpSinkForThisProcess, type SmtpSink } from "./_smtp-sink";
 import { pool } from "../server/db";
 import { processScheduledSequenceEnrollments } from "../server/marketing/scheduled-send";
 
@@ -121,7 +108,7 @@ async function loadEnrollment(id: string): Promise<EnrollmentRow> {
 }
 
 interface ActivityRow {
-  contact_id: string;
+  prospect_id: string;
   type: string;
   payload: { sequence_id?: string; step_index?: number };
 }
@@ -131,9 +118,9 @@ async function loadEmailSentActivities(
   sequenceId: string,
 ): Promise<ActivityRow[]> {
   const { rows } = await pool.query<ActivityRow>(
-    `SELECT contact_id, type, payload
+    `SELECT prospect_id, type, payload
        FROM contact_activities
-       WHERE contact_id = $1 AND type = 'email_sent' AND payload->>'sequence_id' = $2
+       WHERE prospect_id = $1 AND type = 'email_sent' AND payload->>'sequence_id' = $2
        ORDER BY (payload->>'step_index')::int ASC`,
     [contactId, sequenceId],
   );
@@ -141,6 +128,10 @@ async function loadEmailSentActivities(
 }
 
 test.describe("Marketing OS — sequence enrollment send-time cadence", () => {
+  let sink: SmtpSink;
+  test.beforeAll(async () => { sink = await useSmtpSinkForThisProcess(); });
+  test.afterAll(async () => { await sink.close(); });
+
   const createdBrandIds: string[] = [];
 
   // Note: no beforeAll seeding is required — the cwpro-dev-qa org
@@ -222,7 +213,7 @@ test.describe("Marketing OS — sequence enrollment send-time cadence", () => {
     const tEnroll = Date.now();
     const enrollRes = await request.post(
       `${BASE}/api/marketing/sequences/${sequence.id}/enrollments`,
-      { data: { contactIds: [contact.id] }, headers },
+      { data: { prospectIds: [contact.id] }, headers },
     );
     expect(enrollRes.status()).toBe(201);
     const enrollResult = (await enrollRes.json()) as { inserted: number; skipped: number };
@@ -234,12 +225,12 @@ test.describe("Marketing OS — sequence enrollment send-time cadence", () => {
     expect(listRes.status()).toBe(200);
     const listed = (await listRes.json()) as Array<{
       id: string;
-      contactId: string;
+      prospectId: string;
       currentStepIndex: number;
       status: string;
       nextSendAt: string | null;
     }>;
-    const enrollment = listed.find((e) => e.contactId === contact.id);
+    const enrollment = listed.find((e) => e.prospectId === contact.id);
     expect(enrollment, "enrollment row visible via API").toBeDefined();
     expect(enrollment!.status).toBe("active");
     expect(enrollment!.currentStepIndex).toBe(0);

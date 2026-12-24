@@ -38,7 +38,7 @@ import {
   buildIsolatedRequest,
   type IsolatedOrg,
 } from "./isolation";
-import { loginApi, ADMIN_EMAIL, PRIMARY_ADMIN_PASS, FALLBACK_ADMIN_PASS, BASE } from "./auth";
+import { loginApi, ADMIN_EMAIL, ADMIN_PASS, BASE } from "./auth";
 import { request as pwRequest } from "@playwright/test";
 import {
   roleSessionFixtures,
@@ -81,7 +81,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       if (!existsSync(file)) {
         const ctx = await pwRequest.newContext({ baseURL: BASE });
         try {
-          await loginApi(ctx, ADMIN_EMAIL, PRIMARY_ADMIN_PASS);
+          await loginApi(ctx, ADMIN_EMAIL, ADMIN_PASS);
           const state = await ctx.storageState();
           writeFileSync(file, JSON.stringify(state), "utf8");
         } finally {
@@ -120,4 +120,4 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   ...roleSessionFixtures,
 });
 
-export { expect, ADMIN_EMAIL, PRIMARY_ADMIN_PASS, FALLBACK_ADMIN_PASS, BASE };
+export { expect, ADMIN_EMAIL, ADMIN_PASS, BASE };
