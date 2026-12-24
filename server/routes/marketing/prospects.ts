@@ -37,11 +37,12 @@ import {
   insertMarketingProspectSchema,
   marketingProspectLifecycleStageEnum,
 } from "@shared/schema";
+import { patchSchema } from "@shared/patch-schema";
 
 const flagGate: RequestHandler = requireFeature("marketing_os");
 
-const idParam = z.string().uuid();
-const optUuid = z.string().uuid().optional();
+const idParam = z.string().guid();
+const optUuid = z.string().guid().optional();
 
 async function assertBrandOwned(brandId: string | undefined | null, orgId: string): Promise<void> {
   if (!brandId) return;
@@ -75,7 +76,7 @@ const createProspectBody = insertMarketingProspectSchema
       .optional(),
   });
 
-const updateProspectBody = createProspectBody.partial();
+const updateProspectBody = patchSchema(createProspectBody);
 
 const listQuery = z.object({
   brandId: optUuid,

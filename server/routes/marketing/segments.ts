@@ -78,7 +78,7 @@ export function registerContactSegmentRoutes(app: Express) {
   // ── List segments + per-segment computed contactCount ─────────────────
   app.get("/api/marketing/segments", flagGate, requireAdminOrManager, async (req: Request, res: Response) => {
     try {
-      const brandId = z.string().uuid().parse(req.query.brandId);
+      const brandId = z.string().guid().parse(req.query.brandId);
       const rows = await storage.listSegmentsByBrandWithCounts(req.session.orgId!, brandId);
       return res.json(rows);
     } catch (err: unknown) {

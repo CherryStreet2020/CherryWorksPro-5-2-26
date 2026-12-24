@@ -141,8 +141,8 @@ export function planContactImport(
     const parsed = importRowSchema.safeParse(mapped);
 
     if (!parsed.success) {
-      const msg = parsed.error.errors
-        .map((e) => (e.path.length ? `${e.path.join(".")}: ${e.message}` : e.message))
+      const msg = parsed.error.issues
+        .map((e) => `${e.path.join(".") || "row"}: ${e.message}`)
         .join("; ");
       plans.push({ action: "error", rowIndex, message: msg, row });
       errors++;
