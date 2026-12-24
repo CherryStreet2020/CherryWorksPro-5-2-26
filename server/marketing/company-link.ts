@@ -75,7 +75,12 @@ export async function linkProspectToCompany(
   return updated ?? prospect;
 }
 
-/** The org's company for this domain, deleted ones included (the unique index covers them). */
+/**
+ * The org's company for this domain, deleted ones included (the unique index
+ * covers them). Domains are stored in lower case, so this compares them as they
+ * are: wrapping the column in lower() would scan the whole table for every row
+ * of an import.
+ */
 export async function findMarketingCompanyByDomainAnyState(
   orgId: string,
   domain: string,
@@ -83,9 +88,21 @@ export async function findMarketingCompanyByDomainAnyState(
   const [row] = await db
     .select()
     .from(marketingCompanies)
-    .where(and(eq(marketingCompanies.orgId, orgId), sql`lower(${marketingCompanies.domain}) = lower(${domain})`))
+    .where(and(eq(marketingCompanies.orgId, orgId), eq(marketingCompanies.domain, domain.toLowerCase())))
     .limit(1);
   return row;
+}
+
+/** Names a live company still called by its domain, once a contact brings the real name. */
+async function nameAfterDomainOnly(company: MarketingCompany, name?: string): Promise<MarketingCompany> {
+  const clean = name?.trim();
+  if (!clean || company.deletedAt || company.name !== company.domain) return company;
+  const [named] = await db
+    .update(marketingCompanies)
+    .set({ name: clean, updatedAt: new Date() })
+    .where(and(eq(marketingCompanies.id, company.id), eq(marketingCompanies.name, company.name)))
+    .returning();
+  return named ?? company;
 }
 
 /**
@@ -102,7 +119,7 @@ export async function findOrCreateMarketingCompanyByDomain(
   const normalized = normalizeDomain(domain);
   if (!normalized) throw new Error(`Invalid domain: ${domain}`);
   const existing = await findMarketingCompanyByDomainAnyState(orgId, normalized);
-  if (existing) return existing;
+  if (existing) return nameAfterDomainOnly(existing, name);
   const [created] = await db
     .insert(marketingCompanies)
     .values({ orgId, brandId, name: name?.trim() || normalized, domain: normalized })

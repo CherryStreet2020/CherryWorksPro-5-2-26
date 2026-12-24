@@ -168,7 +168,7 @@ export default function ContactDetailPage() {
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div>
           <h1 className="text-2xl font-bold" style={{ color: "var(--lux-text)" }} data-testid="text-contact-name">
-            {contact.firstName} {contact.lastName}
+            {`${contact.firstName ?? ""} ${contact.lastName ?? ""}`.trim() || contact.email || "(unnamed)"}
           </h1>
           <div className="mt-2 flex items-center gap-2 flex-wrap">
             {isProspectLifecycleStage(contact.lifecycleStage) && (

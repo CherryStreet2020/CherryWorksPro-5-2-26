@@ -98,7 +98,22 @@ describe("planContactImport", () => {
     }
   });
 
-  it("buckets a row missing required fields as an error", () => {
+  it("accepts a row with only an email or only a name, and refuses one with neither", () => {
+    const result = planContactImport({
+      rows: [
+        { "First Name": "", "Last Name": "", Email: "info@acme.com", Company: "Acme" },
+        { "First Name": "Ada", "Last Name": "", Email: "", Company: "" },
+        { "First Name": " ", "Last Name": "", Email: "", Company: "Acme" },
+      ],
+      mapping: MAPPING,
+      dedupeStrategy: "skip",
+      existingEmails: new Set<string>(),
+    });
+    expect(result.plans.map((p) => p.action)).toEqual(["insert", "insert", "error"]);
+    expect(result.plans[2]).toMatchObject({ message: "needs an email or a name" });
+  });
+
+  it("buckets a row with a bad email as an error", () => {
     const result = planContactImport({
       rows: [
         {
@@ -118,7 +133,7 @@ describe("planContactImport", () => {
     const p = result.plans[0];
     expect(p.action).toBe("error");
     if (p.action === "error") {
-      expect(p.message).toMatch(/firstName/);
+      expect(p.message).toMatch(/invalid email/);
     }
   });
 });

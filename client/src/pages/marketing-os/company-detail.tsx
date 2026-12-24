@@ -209,7 +209,7 @@ export default function CompanyDetailPage() {
                   <tr key={c.id} style={{ borderBottom: "1px solid var(--lux-border)" }} data-testid={`row-contact-${c.id}`}>
                     <td className="px-2 py-2">
                       <Link href={`/marketing/contacts/${c.id}`} className="hover:underline" style={{ color: "var(--lux-text)" }} data-testid={`link-contact-${c.id}`}>
-                        {`${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || "(unnamed)"}
+                        {`${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || c.email || "(unnamed)"}
                       </Link>
                     </td>
                     <td className="px-2 py-2" style={{ color: "var(--lux-text-muted)" }}>{c.email || "—"}</td>

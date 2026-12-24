@@ -11,9 +11,9 @@
  *
  * Real row processing lives in `server/lib/contact-import-worker.ts`.
  */
-import type { Express, Request, Response, RequestHandler } from "express";
+import express, { type Express, type Request, type Response, type RequestHandler } from "express";
 import { z } from "zod";
-import { eq, and, inArray, sql, desc } from "drizzle-orm";
+import { eq, and, inArray, isNull, sql, desc } from "drizzle-orm";
 import { db } from "../db";
 import { storage } from "../storage";
 import { marketingProspects, contactImports, contactImportPresets } from "@shared/schema";
@@ -31,6 +31,14 @@ import { scheduleContactImportJob } from "../lib/contact-import-worker";
  * to keep request payloads and dedupe lookups bounded.
  */
 export const MAX_ASYNC_IMPORT_ROWS = 50_000;
+
+/**
+ * 50k rows is about 10 MB of JSON, far over the app-wide 1 MB body limit, so
+ * server/index.ts leaves this one path unparsed and the route parses it itself,
+ * after the sign-in and role checks.
+ */
+export const CONTACT_IMPORT_PATH = "/api/marketing/contacts/import";
+const importJson = express.json({ limit: "25mb" });
 
 // Sprint 2i.2: entitlement gate replaces the env-flag gate.
 const flagGate: RequestHandler = requireFeature("marketing_os");
@@ -59,9 +67,10 @@ function errMsg(err: unknown): string {
 
 export function registerMarketingContactImportRoutes(app: Express) {
   app.post(
-    "/api/marketing/contacts/import",
+    CONTACT_IMPORT_PATH,
     flagGate,
     requireAdminOrManager,
+    importJson,
     async (req: Request, res: Response) => {
       const orgId = req.session.orgId!;
       const userId = req.session.userId!;
@@ -109,6 +118,8 @@ export function registerMarketingContactImportRoutes(app: Express) {
               and(
                 eq(marketingProspects.orgId, orgId),
                 eq(marketingProspects.brandId, brandId),
+                // Deleted contacts come back as new ones, so count them as new.
+                isNull(marketingProspects.deletedAt),
                 inArray(
                   sql`lower(${marketingProspects.email})`,
                   Array.from(candidateEmails),

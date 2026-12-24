@@ -100,4 +100,18 @@ describe("SMTP regression (R1, R2, R3)", () => {
     await t2.send({ to: "x@y.com", subject: "R3c", html: "<p>r3c</p>" });
     expect(createTransport).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps a sender name with quotes and brackets out of the address", async () => {
+    await new SmtpTransport().send({
+      to: "x@y.com",
+      subject: "From",
+      html: "<p>from</p>",
+      fromName: 'Dean "D" <evil@example.net>',
+      fromEmail: "noreply@example.com",
+    });
+    expect(sendMail.mock.calls[0][0].from).toEqual({
+      name: 'Dean "D" <evil@example.net>',
+      address: "noreply@example.com",
+    });
+  });
 });
