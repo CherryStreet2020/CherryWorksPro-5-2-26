@@ -6,16 +6,16 @@
 # the runtime installs production dependencies only, which is why `tsx` and
 # `drizzle-kit` had to move into `dependencies` — the entrypoint runs both.
 #
-# node 20.20 is a floor, not a preference: vite 7 requires ^20.19.0, and
-# jsdom / isomorphic-dompurify / pdf-parse are RUNTIME dependencies with the
-# same floor. Do not copy cherrysite's node:20.18 here.
+# Node 22 is a floor, not a preference: @azure/identity 4.14+ is a RUNTIME
+# dependency that requires >=22, and vite 7 needs >=22.12 on this line. The
+# patch is pinned so an image rebuild never changes the runtime by itself.
 # bookworm rather than alpine — `pg` and the native deps build cleanly on
 # glibc and we avoid musl surprises.
 
 ##############################################################################
 # builder
 ##############################################################################
-FROM node:20.20-bookworm-slim AS builder
+FROM node:22.24.0-bookworm-slim AS builder
 WORKDIR /app
 
 # script/build.ts calls process.exit(1) unless it can replay migrations against
@@ -52,7 +52,7 @@ RUN npm run build
 ##############################################################################
 # runtime
 ##############################################################################
-FROM node:20.20-bookworm-slim AS runtime
+FROM node:22.24.0-bookworm-slim AS runtime
 WORKDIR /app
 
 # postgresql-client-16: server/backup-drill.ts shells out to pg_dump, and the
