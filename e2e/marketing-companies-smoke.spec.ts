@@ -138,7 +138,8 @@ test.describe("Marketing OS — companies smoke", () => {
     const actRes = await request.get(`${BASE}/api/marketing/companies/${company.id}/activities`);
     expect(actRes.status()).toBe(200);
     const { rows: activityRows } = await actRes.json();
-    expect(activityRows.map((a: { prospectId: string }) => a.prospectId)).toEqual([contact.id]);
+    expect(activityRows.map((a: { prospectId: string; type: string }) => [a.prospectId, a.type]).sort())
+      .toEqual([[contact.id, "contact_created"], [contact.id, "note"]]);
 
     // ── UI render ──────────────────────────────────────────────────────
     const consoleErrors: string[] = [];

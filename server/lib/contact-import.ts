@@ -142,7 +142,7 @@ export function planContactImport(
 
     if (!parsed.success) {
       const msg = parsed.error.issues
-        .map((e) => `${e.path.join(".") || "row"}: ${e.message}`)
+        .map((e) => (e.path.length ? `${e.path.join(".")}: ${e.message}` : e.message))
         .join("; ");
       plans.push({ action: "error", rowIndex, message: msg, row });
       errors++;

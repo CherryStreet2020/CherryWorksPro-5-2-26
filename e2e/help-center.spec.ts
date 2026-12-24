@@ -26,7 +26,7 @@ let adminCaseId = "";
 
 async function linkFor(email: string, surface: "help" | "portal" = "help"): Promise<string> {
   const watermark = Date.now();
-  const r = await api.post(`${BASE}/api/portal/${slug}/auth/request-link`, { headers: { "X-Requested-With": "cwp-portal" }, data: { email, surface } });
+  const r = await api.post(`${BASE}/api/portal/${slug}/auth/request-link`, { headers: { "X-Requested-With": "cwp-portal" }, data: { email, surface }, maxRetries: 2 });
   expect(r.status()).toBe(200);
   const mail = await waitForCapturedEmail({ to: email, subject: /sign-in link|invited you/i }, { dir, sinceMs: watermark - 5, timeoutMs: 8000 });
   const m = (mail.text || mail.html || "").match(/https?:\/\/[^\s"'<]+\/(help|portal)\/[^\s"'<]+verify\?token=[A-Za-z0-9_-]+/);
