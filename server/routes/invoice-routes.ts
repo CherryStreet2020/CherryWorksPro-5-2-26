@@ -199,11 +199,9 @@ app.post("/api/invoices", requireManagerOrAbove, async (req, res) => {
       exchangeRate = rateResult.rateStr;
     }
 
-    const invoiceNumber = await storage.getNextInvoiceNumber(orgId);
     const invoice = await storage.createInvoice({
       orgId,
       clientId: parsed.clientId,
-      number: invoiceNumber,
       status: "DRAFT",
       issuedDate: parsed.issuedDate,
       dueDate: parsed.dueDate,
@@ -214,6 +212,7 @@ app.post("/api/invoices", requireManagerOrAbove, async (req, res) => {
       currency: parsed.currency,
       exchangeRate,
     });
+    const invoiceNumber = invoice.number;
 
     await storage.createAuditLog({
       orgId,
@@ -341,11 +340,9 @@ app.post(
         const createdInvoices: any[] = [];
 
         for (const [, teamMemberEntries] of Object.entries(byTeamMember)) {
-          const invoiceNumber = await storage.getNextInvoiceNumber(orgId);
           const invoice = await storage.createInvoice({
             orgId,
             clientId: parsed.clientId,
-            number: invoiceNumber,
             status: "DRAFT",
             issuedDate: today,
             dueDate,
@@ -356,6 +353,7 @@ app.post(
             currency: invoiceCurrency,
             exchangeRate: clientExchangeRate,
           });
+          const invoiceNumber = invoice.number;
 
           await db.transaction(async () => {
             await createGroupedInvoiceLines(invoice.id, orgId, teamMemberEntries, parsed.lineGroupBy || "team-member");
@@ -378,12 +376,9 @@ app.post(
         return res.json(createdInvoices);
       }
 
-      const invoiceNumber = await storage.getNextInvoiceNumber(orgId);
-
       const invoice = await storage.createInvoice({
         orgId,
         clientId: parsed.clientId,
-        number: invoiceNumber,
         status: "DRAFT",
         issuedDate: today,
         dueDate,
@@ -394,6 +389,7 @@ app.post(
         currency: invoiceCurrency,
         exchangeRate: clientExchangeRate,
       });
+      const invoiceNumber = invoice.number;
 
       await db.transaction(async () => {
         await createGroupedInvoiceLines(invoice.id, orgId, unbilled, parsed.lineGroupBy || "team-member");
@@ -1621,7 +1617,6 @@ app.post("/api/recurring-templates/:id/generate", requireManagerOrAbove, async (
       if (!tmpl.isActive) return res.status(400).json({ message: "Template is inactive" });
 
       const org = await storage.getOrg(orgId);
-      const invoiceNumber = await storage.getNextInvoiceNumber(orgId);
       const today = new Date().toISOString().split("T")[0];
       const defaultTerms = org?.defaultPaymentTermsDays || 30;
       const dueDate = new Date(Date.now() + defaultTerms * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
@@ -1629,7 +1624,6 @@ app.post("/api/recurring-templates/:id/generate", requireManagerOrAbove, async (
       const invoice = await storage.createInvoice({
         orgId,
         clientId: tmpl.clientId,
-        number: invoiceNumber,
         status: "DRAFT",
         issuedDate: today,
         dueDate,
@@ -1638,6 +1632,7 @@ app.post("/api/recurring-templates/:id/generate", requireManagerOrAbove, async (
         discountValue: tmpl.discountValue || "0",
         taxRate: tmpl.taxRate || "0",
       });
+      const invoiceNumber = invoice.number;
 
       const lines = (tmpl.templateLines as any[]) || [];
       for (const line of lines) {

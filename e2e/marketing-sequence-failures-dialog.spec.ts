@@ -113,7 +113,7 @@ test.describe("Marketing OS — sequence failures dialog (Task #299)", () => {
     // email_send_attempts rows below (the failures route filters by
     // org_id + sequence_id).
     const { rows: contactRows } = await pool.query<{ org_id: string }>(
-      `SELECT org_id FROM client_contacts WHERE id = $1`,
+      `SELECT org_id FROM marketing_prospects WHERE id = $1`,
       [contact.id],
     );
     expect(contactRows.length).toBe(1);
@@ -151,7 +151,7 @@ test.describe("Marketing OS — sequence failures dialog (Task #299)", () => {
     //    whatever rows the storage layer surfaces.
     await pool.query(
       `INSERT INTO email_send_attempts
-         (org_id, kind, sequence_id, step_index, contact_id, recipient_email,
+         (org_id, kind, sequence_id, step_index, prospect_id, recipient_email,
           attempt_number, status, error_code, error_message, attempted_at)
        VALUES
          ($1, 'sequence', $2, 0, $3, $4, 1, 'permanent_failure',
@@ -177,15 +177,18 @@ test.describe("Marketing OS — sequence failures dialog (Task #299)", () => {
       }
     }, brand.id);
 
-    await page.goto("/");
-    await page.waitForResponse(
-      (r) => r.url().includes("/api/auth/me") && r.status() === 200,
-      { timeout: 15_000 },
-    );
-    await page.waitForResponse(
-      (r) => r.url().includes("/api/me/entitlements") && r.status() === 200,
-      { timeout: 15_000 },
-    );
+    // Listen first: these responses usually arrive before goto() resolves.
+    await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().includes("/api/auth/me") && r.status() === 200,
+        { timeout: 15_000 },
+      ),
+      page.waitForResponse(
+        (r) => r.url().includes("/api/me/entitlements") && r.status() === 200,
+        { timeout: 15_000 },
+      ),
+      page.goto("/"),
+    ]);
     await Promise.all([
       page.waitForResponse(
         (r) => r.url().includes("/api/me/entitlements") && r.status() === 200,

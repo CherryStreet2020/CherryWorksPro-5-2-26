@@ -1,26 +1,26 @@
 // Task #441 — Marketing OS audit §2.3: campaign metrics + send.
-// MARKETING_OS env + SMTP wipe required so processScheduledCampaigns
-// resolves the noop SmtpTransport branch instead of attempting a real
-// Office365 auth. Same pattern as marketing-sequence-enrollment-cadence.
+// processScheduledCampaigns runs in this process, so its mail goes to a local
+// sink (see beforeAll).
 process.env.MARKETING_OS_ENABLED = "true";
 process.env.VITE_MARKETING_OS_ENABLED = "true";
 process.env.EMAIL_OAUTH_ENABLED = "false";
-delete process.env.SMTP_HOST;
-delete process.env.SMTP_PORT;
-delete process.env.SMTP_USER;
-delete process.env.SMTP_PASS;
 
 import { test, expect } from "../tests/helpers/po/fixtures";
 import { setEntitlement } from "../tests/helpers/po/tier";
 import { BASE } from "../tests/helpers/po/auth";
 import { createBrand } from "../tests/helpers/po/brands";
 import { loginIsolated } from "./_iso-helpers";
+import { useSmtpSinkForThisProcess, type SmtpSink } from "./_smtp-sink";
 import { pool } from "../server/db";
 import { processScheduledCampaigns } from "../server/marketing/scheduled-send";
 
 const HDRS = (csrf: string) => ({ "x-csrf-token": csrf });
 
 test.describe("Marketing OS — campaign metrics + scheduled-send", () => {
+  let sink: SmtpSink;
+  test.beforeAll(async () => { sink = await useSmtpSinkForThisProcess(); });
+  test.afterAll(async () => { await sink.close(); });
+
   test("audience-preview returns count + threshold", async ({ isolatedOrg }) => {
     const { request, csrf, orgId } = isolatedOrg;
     await setEntitlement(orgId, "marketing_os", true);

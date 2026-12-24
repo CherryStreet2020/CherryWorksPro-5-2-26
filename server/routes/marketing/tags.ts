@@ -5,6 +5,7 @@ import { requireAuth, requireAdminOrManager, sanitizeErrorMessage } from "../mid
 import { requireFeature } from "../../services/entitlements";
 import { paramId } from "../../lib/req-params";
 import { insertContactTagSchema } from "@shared/schema";
+import { patchSchema } from "@shared/patch-schema";
 
 // Sprint 2i.2: entitlement gate replaces the env-flag gate.
 const flagGate: RequestHandler = requireFeature("marketing_os");
@@ -24,9 +25,7 @@ const createTagBody = insertContactTagSchema.omit({ orgId: true }).extend({
   color: z.string().regex(HEX6).optional(),
 });
 
-const updateTagBody = insertContactTagSchema
-  .omit({ orgId: true, brandId: true })
-  .partial()
+const updateTagBody = patchSchema(insertContactTagSchema.omit({ orgId: true, brandId: true }))
   .extend({
     name:  z.string().min(1).max(64).optional(),
     color: z.string().regex(HEX6).optional(),
@@ -34,7 +33,7 @@ const updateTagBody = insertContactTagSchema
   .refine((p) => Object.keys(p).length > 0, { message: "patch must include at least one field" });
 
 const setContactTagsBody = z.object({
-  tagIds: z.array(z.string().uuid()).max(50),
+  tagIds: z.array(z.string().guid()).max(50),
 });
 
 // Sprint 2d bulk-tag caps (mirrored in PROOF.md).
@@ -47,14 +46,14 @@ const BULK_MAX_TAGS = 20;
 const BULK_MAX_PAIRS = 1000;
 
 const bulkTagBody = z.object({
-  prospectIds: z.array(z.string().uuid()).max(BULK_MAX_PROSPECTS),
-  tagIds:      z.array(z.string().uuid()).max(BULK_MAX_TAGS),
-  brandId:     z.string().uuid().optional(),
+  prospectIds: z.array(z.string().guid()).max(BULK_MAX_PROSPECTS),
+  tagIds:      z.array(z.string().guid()).max(BULK_MAX_TAGS),
+  brandId:     z.string().guid().optional(),
   op:          z.enum(["assign", "unassign"]),
 });
 
 const singleAddBody = z.object({
-  tagId: z.string().uuid(),
+  tagId: z.string().guid(),
 });
 
 function errMsg(err: unknown): string {
@@ -73,7 +72,7 @@ export function registerContactTagRoutes(app: Express) {
   // extras.
   app.get("/api/marketing/tags", flagGate, requireAuth, async (req: Request, res: Response) => {
     try {
-      const brandId = z.string().uuid().parse(req.query.brandId);
+      const brandId = z.string().guid().parse(req.query.brandId);
       const rows = await storage.listTagsByBrandWithCounts(req.session.orgId!, brandId);
       return res.json(rows);
     } catch (err: unknown) {

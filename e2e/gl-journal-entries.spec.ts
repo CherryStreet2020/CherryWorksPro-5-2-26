@@ -44,7 +44,7 @@ test.describe("Journal Entries", () => {
       await expect(page.getByTestId("button-confirm-post-je")).toBeVisible();
       await page.getByTestId("button-confirm-post-je").click();
 
-      await expect(page.getByText("Journal entry created")).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText("Journal entry created", { exact: true })).toBeVisible({ timeout: 10000 });
 
       // Server-side check: our specific memo landed.
       const start = `${new Date().getFullYear()}-01-01`;

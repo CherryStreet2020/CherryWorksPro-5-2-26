@@ -9,10 +9,9 @@ process.env.VITE_MARKETING_OS_ENABLED = "true";
 
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 async function login(request: APIRequestContext) {
   const r = await request.post(`${BASE}/api/auth/login`, {
@@ -92,8 +91,8 @@ test.describe("Marketing OS — contacts smoke", () => {
     expect(patchRes.status()).toBe(200);
 
     // POST activity
-    const actRes = await request.post(`${BASE}/api/marketing/contacts/${contact.id}/activities`, {
-      data: { type: "note_added", payload: { body: "smoke note" } },
+    const actRes = await request.post(`${BASE}/api/marketing/activities`, {
+      data: { prospectId: contact.id, brandId: brand.id, type: "note", payload: { body: "smoke note" } },
       headers,
     });
     expect(actRes.status()).toBe(201);
@@ -117,7 +116,7 @@ test.describe("Marketing OS — contacts smoke", () => {
     await page.fill('[data-testid="input-email"]', ADMIN_EMAIL);
     await page.fill('[data-testid="input-password"]', ADMIN_PASS);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 15000 });
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     // List page renders — proves /marketing/contacts route exists.
     await page.goto("/marketing/contacts");

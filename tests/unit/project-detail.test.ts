@@ -33,7 +33,9 @@ describe("project_detail_endpoint", () => {
   it("setup: login and get a project id", async () => {
     adminCookie = await login("admin.test@cwpro.dev", "admin123");
     teamMemberCookie = await login("team.test@cwpro.dev", "team123");
-    const res = await api("GET", "/api/projects", adminCookie);
+    // The seeded QA project: the first project in the shared org is often a
+    // temporary one that another test file is about to delete.
+    const res = await api("GET", "/api/time-entries/my-projects", teamMemberCookie);
     expect(res.ok).toBe(true);
     const projects = await res.json();
     expect(projects.length).toBeGreaterThan(0);
@@ -133,7 +135,16 @@ describe("project_detail_endpoint", () => {
   });
 
   it("PATCH updates budget fields", async () => {
-    const res = await api("PATCH", `/api/projects/${projectId}`, adminCookie, {
+    const { project } = await (await api("GET", `/api/projects/${projectId}`, adminCookie)).json();
+    const created = await api("POST", "/api/projects", adminCookie, {
+      clientId: project.clientId,
+      name: `Budget project ${Date.now()}`,
+      status: "ACTIVE",
+    });
+    expect(created.ok).toBe(true);
+    const own = await created.json();
+
+    const res = await api("PATCH", `/api/projects/${own.id}`, adminCookie, {
       budgetHours: 999,
       startDate: "2026-01-01",
       endDate: "2026-12-31",
@@ -144,10 +155,6 @@ describe("project_detail_endpoint", () => {
     expect(updated.startDate).toBe("2026-01-01");
     expect(updated.endDate).toBe("2026-12-31");
 
-    await api("PATCH", `/api/projects/${projectId}`, adminCookie, {
-      budgetHours: null,
-      startDate: null,
-      endDate: null,
-    });
+    await api("DELETE", `/api/projects/${own.id}`, adminCookie);
   });
 });

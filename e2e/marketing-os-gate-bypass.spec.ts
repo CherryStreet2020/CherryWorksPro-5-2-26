@@ -121,13 +121,15 @@ async function navigateToCampaigns(page: Page) {
 }
 
 async function provisionFixture(fx: Fixture) {
+  // STARTER on purpose: Business and Enterprise include Marketing OS, which
+  // would switch the entitlement on for every fixture here.
   // Insert the bare org with no firm-profile fields so the
   // implementation-status route returns firmProfileComplete:false
   // (server/routes/settings-routes.ts derives "firm" from
   // org.addressStreet || org.addressCity || org.email || org.phone).
   const orgRow = await pool.query<{ id: string }>(
     `INSERT INTO orgs (name, slug, plan_tier, subscription_status, max_team_members, onboarding_complete)
-       VALUES ($1, $2, 'ENTERPRISE', 'active', 999, true)
+       VALUES ($1, $2, 'STARTER', 'active', 999, true)
        RETURNING id`,
     [fx.orgName, fx.orgSlug],
   );

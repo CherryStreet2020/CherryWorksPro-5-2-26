@@ -13,9 +13,8 @@
  *      asserts the gating + redirect behavior.
  */
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 async function login(api: APIRequestContext): Promise<{ csrf: string }> {
   const r = await api.post("/api/auth/login", { data: { email: ADMIN_EMAIL, password: ADMIN_PASS } });
@@ -87,16 +86,7 @@ test.describe("E1 — flag-off invoice send via SmtpTransport", () => {
 });
 
 test.describe("E2 — flag-on Graph stub via GRAPH_TRANSPORT_TEST_URL_OVERRIDE", () => {
-  test("microsoft/start returns 404 when EMAIL_OAUTH_ENABLED is OFF", async ({ request }) => {
-    await login(request);
-    test.skip(
-      process.env.EMAIL_OAUTH_ENABLED === "true",
-      "Skipping flag-off assertion: EMAIL_OAUTH_ENABLED is true in this run",
-    );
-    const r = await request.get("/api/auth/oauth/microsoft/start", { maxRedirects: 0 });
-    expect(r.status()).toBe(404);
-  });
-
+  // The flag-off 404 is covered by feature-flag-email-oauth.flags-off.spec.ts.
   test("microsoft/start redirects to Microsoft authorize URL when flag is ON", async ({ request }) => {
     await login(request);
     test.skip(

@@ -36,15 +36,15 @@ function errMsg(err: unknown): string {
   return sanitizeErrorMessage(err instanceof Error ? err : new Error(String(err)));
 }
 
-const idParam = z.string().uuid();
+const idParam = z.string().guid();
 
 // ── POST body ─────────────────────────────────────────────────────────
 // Wrap the manual discriminated union so we can attach prospectId/brandId/
 // occurredAt at the top level and keep the inner `payload` strictly
 // validated by the union variant.
 const manualPostBody = z.object({
-  prospectId: z.string().uuid(),
-  brandId:    z.string().uuid(),
+  prospectId: z.string().guid(),
+  brandId:    z.string().guid(),
   occurredAt: z.string().datetime().optional(),
 }).and(insertContactActivityManualSchema);
 
@@ -52,12 +52,12 @@ const manualPostBody = z.object({
 const FIREHOSE_MAX_RANGE_MS = 365 * 24 * 60 * 60 * 1000;
 
 const firehoseQuery = z.object({
-  brandId:    z.string().uuid(),                       // R6: REQUIRED
-  prospectId: z.string().uuid().optional(),
+  brandId:    z.string().guid(),                       // R6: REQUIRED
+  prospectId: z.string().guid().optional(),
   // 5b3-ALIAS-REMOVAL-PENDING: query-param alias, drop in 5b3.
   // Legacy `contactId=` query param is still accepted and mapped onto
   // prospectId at read time. Frontend has been flipped to prospectId.
-  contactId:  z.string().uuid().optional(),
+  contactId:  z.string().guid().optional(),
   // Comma-separated list of activity types — both manual and system are
   // valid filters because the firehose is a read surface.
   types:      z.string().optional(),

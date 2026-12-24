@@ -659,7 +659,7 @@ app.post("/api/v1/clients", apiWriteRateLimit, requireApiKey, async (req, res) =
     return res.status(201).json(client);
   } catch (err: any) {
     if (err instanceof z.ZodError) {
-      return res.status(400).json({ message: "Validation failed", errors: err.errors });
+      return res.status(400).json({ message: "Validation failed", errors: err.issues });
     }
     return res.status(400).json({ message: sanitizeErrorMessage(err) });
   }
@@ -701,7 +701,7 @@ app.post("/api/v1/projects", apiWriteRateLimit, requireApiKey, async (req, res) 
     return res.status(201).json(project);
   } catch (err: any) {
     if (err instanceof z.ZodError) {
-      return res.status(400).json({ message: "Validation failed", errors: err.errors });
+      return res.status(400).json({ message: "Validation failed", errors: err.issues });
     }
     return res.status(400).json({ message: sanitizeErrorMessage(err) });
   }
@@ -776,7 +776,7 @@ app.post("/api/v1/time-entries", apiWriteRateLimit, requireApiKey, async (req, r
     return res.status(201).json(entry);
   } catch (err: any) {
     if (err instanceof z.ZodError) {
-      return res.status(400).json({ message: "Validation failed", errors: err.errors });
+      return res.status(400).json({ message: "Validation failed", errors: err.issues });
     }
     return res.status(400).json({ message: sanitizeErrorMessage(err) });
   }
@@ -815,11 +815,9 @@ app.post("/api/v1/invoices", apiWriteRateLimit, requireApiKey, async (req, res) 
       exchangeRate = rateResult.rateStr;
     }
 
-    const invoiceNumber = await storage.getNextInvoiceNumber(orgId);
     const invoice = await storage.createInvoice({
       orgId,
       clientId: parsed.clientId,
-      number: invoiceNumber,
       status: "DRAFT",
       issuedDate: parsed.issuedDate,
       dueDate: parsed.dueDate,
@@ -830,6 +828,7 @@ app.post("/api/v1/invoices", apiWriteRateLimit, requireApiKey, async (req, res) 
       currency: parsed.currency,
       exchangeRate,
     });
+    const invoiceNumber = invoice.number;
 
     await storage.createAuditLog({
       orgId,
@@ -845,7 +844,7 @@ app.post("/api/v1/invoices", apiWriteRateLimit, requireApiKey, async (req, res) 
     return res.status(201).json(result);
   } catch (err: any) {
     if (err instanceof z.ZodError) {
-      return res.status(400).json({ message: "Validation failed", errors: err.errors });
+      return res.status(400).json({ message: "Validation failed", errors: err.issues });
     }
     return res.status(400).json({ message: sanitizeErrorMessage(err) });
   }

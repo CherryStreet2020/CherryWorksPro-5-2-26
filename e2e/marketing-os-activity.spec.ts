@@ -16,10 +16,9 @@ process.env.VITE_MARKETING_OS_ENABLED = "true";
 
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 async function login(request: APIRequestContext) {
   const r = await request.post(`${BASE}/api/auth/login`, {
@@ -38,9 +37,17 @@ const RUN = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 const BRAND_NAME = `Phase7 Activity Brand ${RUN}`;
 const BRAND_SLUG = `phase7-act-${RUN}`;
 
+// Each activity type has its own required fields.
+const PAYLOADS: Record<string, object> = {
+  note: { body: "Phase 7 note" },
+  call: { duration_minutes: 5 },
+  meeting: { duration_minutes: 30, subject: "Phase 7 meeting" },
+  email_manual: { subject: "Phase 7 email" },
+};
+
 type Brand = { id: string };
 type Contact = { id: string };
-type Activity = { id: string; type: string; occurredAt: string; contactId: string };
+type Activity = { id: string; type: string; occurredAt: string; prospectId: string };
 
 test.describe("Marketing OS — Per-contact activity timeline (Phase 7)", () => {
   let brand: Brand;
@@ -76,15 +83,15 @@ test.describe("Marketing OS — Per-contact activity timeline (Phase 7)", () => 
 
     // Seed 3 activities on contactA + 2 on contactB.
     for (const t of ["note", "call", "meeting"]) {
-      const r = await request.post(`${BASE}/api/marketing/contacts/${contactA.id}/activities`, {
-        data: { brandId: brand.id, type: t, payload: { _p7: true } },
+      const r = await request.post(`${BASE}/api/marketing/activities`, {
+        data: { prospectId: contactA.id, brandId: brand.id, type: t, payload: PAYLOADS[t] },
         headers,
       });
       expect(r.status()).toBe(201);
     }
     for (const t of ["note", "email_manual"]) {
-      const r = await request.post(`${BASE}/api/marketing/contacts/${contactB.id}/activities`, {
-        data: { brandId: brand.id, type: t, payload: { _p7: true } },
+      const r = await request.post(`${BASE}/api/marketing/activities`, {
+        data: { prospectId: contactB.id, brandId: brand.id, type: t, payload: PAYLOADS[t] },
         headers,
       });
       expect(r.status()).toBe(201);
@@ -105,10 +112,10 @@ test.describe("Marketing OS — Per-contact activity timeline (Phase 7)", () => 
     expect(r.status()).toBe(200);
     const rows: Activity[] = await r.json();
     expect(rows.length).toBeGreaterThanOrEqual(3);
-    // Every row's contactId must match contactA — no leakage from contactB.
-    const wrong = rows.filter((a) => a.contactId !== contactA.id);
+    // Every row's prospectId must match contactA — no leakage from contactB.
+    const wrong = rows.filter((a) => a.prospectId !== contactA.id);
     expect(wrong).toEqual([]);
-    expect(rows.find((a) => a.contactId === contactB.id)).toBeUndefined();
+    expect(rows.find((a) => a.prospectId === contactB.id)).toBeUndefined();
   });
 
   test("T5: per-contact timeline empty state — fresh contact returns []", async ({ request }) => {
@@ -128,7 +135,7 @@ test.describe("Marketing OS — Per-contact activity timeline (Phase 7)", () => 
     // (System auto-emits creation/field events when the contact is born;
     // those are this contact's own rows and prove cross-contact isolation
     // for the freshly-minted record.)
-    const wrong = rows.filter((a) => a.contactId !== empty.id);
+    const wrong = rows.filter((a) => a.prospectId !== empty.id);
     expect(wrong).toEqual([]);
   });
 });
@@ -159,8 +166,8 @@ test.describe("Marketing OS — Firehose /marketing/activity page (Phase 7)", ()
 
     // Seed mixed types so filters can be exercised.
     for (const t of ["note", "note", "call", "meeting", "email_manual"]) {
-      const r = await request.post(`${BASE}/api/marketing/contacts/${contact.id}/activities`, {
-        data: { brandId: brand.id, type: t, payload: { _p7f: true } },
+      const r = await request.post(`${BASE}/api/marketing/activities`, {
+        data: { prospectId: contact.id, brandId: brand.id, type: t, payload: PAYLOADS[t] },
         headers,
       });
       expect(r.status()).toBe(201);

@@ -93,8 +93,8 @@ export async function createManagerUser(
   const r = await revPool().query<{ id: string }>(
     `INSERT INTO users
        (org_id, email, password, name, first_name, last_name, role,
-        is_active, onboarding_complete, temp_password)
-     VALUES ($1,$2,$3,$4,'Mgr','User','MANAGER',true,true,false)
+        is_active, onboarding_complete, temp_password, email_verified_at)
+     VALUES ($1,$2,$3,$4,'Mgr','User','MANAGER',true,true,false,now())
      RETURNING id`,
     [orgId, email, hashed, `Mgr ${localId}`],
   );
@@ -236,6 +236,10 @@ export async function setOrgStripeCustomer(
     `UPDATE orgs SET stripe_customer_id = $1 WHERE id = $2`,
     [customerId, orgId],
   );
+}
+
+export async function setOrgStripeSubscription(orgId: string, subscriptionId: string): Promise<void> {
+  await revPool().query(`UPDATE orgs SET stripe_subscription_id = $1 WHERE id = $2`, [subscriptionId, orgId]);
 }
 
 export interface OrgBilling {

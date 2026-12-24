@@ -20,14 +20,18 @@ function validateEmail(email: string): boolean {
   return EMAIL_RE.test(email);
 }
 
-function buildFromAddress(message: SendableMessage, smtpUser?: string | null): string {
-  if (message.fromName && message.fromEmail) {
-    return `"${message.fromName}" <${message.fromEmail}>`;
-  }
-  if (message.fromEmail) return message.fromEmail;
-  if (smtpUser) return `"CherryWorks Pro" <${smtpUser}>`;
-  if (process.env.SMTP_USER) return `"CherryWorks Pro" <${process.env.SMTP_USER}>`;
-  return '"CherryWorks Pro" <noreply@cherrystconsulting.com>';
+// Name and address go to nodemailer as separate fields, never as one
+// hand-quoted string: a name holding a quote or an angle bracket would
+// otherwise be read back as part of the address.
+function buildFromAddress(
+  message: SendableMessage,
+  smtpUser?: string | null,
+): { name: string; address: string } {
+  if (message.fromEmail) return { name: message.fromName ?? "", address: message.fromEmail };
+  return {
+    name: "CherryWorks Pro",
+    address: smtpUser || process.env.SMTP_USER || "noreply@cherrystconsulting.com",
+  };
 }
 
 // Module-private nodemailer transporter cache. Shared between the per-org
@@ -150,7 +154,8 @@ export class SmtpTransport implements EmailTransport {
     }
 
     const fromAddr = buildFromAddress(message, this.smtpConfig?.user);
-    checkHeaderInjection(fromAddr, "from");
+    checkHeaderInjection(fromAddr.name, "from");
+    checkHeaderInjection(fromAddr.address, "from");
 
     const mailOptions: any = {
       from: fromAddr,

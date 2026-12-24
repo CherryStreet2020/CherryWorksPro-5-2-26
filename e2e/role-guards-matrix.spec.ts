@@ -142,7 +142,6 @@ const LAZY_AUTH_ROUTES = [
   "/notifications",
   "/profile",
   "/change-password",
-  "/onboarding",
   "/admin/m365-rescope",
   "/admin/marketing-retry-policies",
 ];
@@ -159,4 +158,18 @@ test.describe("Role guards — LazyRoute (auth-only)", () => {
       await expectAccessGranted(seedTeamMemberPage, route);
     });
   }
+
+  // These users have finished onboarding, so the page sends them home.
+  test("ADMIN is sent from /onboarding to /getting-started", async ({ seedRoleAdminPage }) => {
+    await seedRoleAdminPage.goto("/onboarding");
+    await expect(seedRoleAdminPage).toHaveURL(/\/getting-started$/);
+  });
+  test("MANAGER is sent from /onboarding to the dashboard", async ({ seedManagerPage }) => {
+    await seedManagerPage.goto("/onboarding");
+    await expect(seedManagerPage).toHaveURL(/:\d+\/$/);
+  });
+  test("TEAM_MEMBER is sent from /onboarding to the dashboard", async ({ seedTeamMemberPage }) => {
+    await seedTeamMemberPage.goto("/onboarding");
+    await expect(seedTeamMemberPage).toHaveURL(/:\d+\/$/);
+  });
 });

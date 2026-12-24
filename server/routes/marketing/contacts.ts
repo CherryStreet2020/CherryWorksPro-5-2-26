@@ -27,11 +27,12 @@ import {
   insertMarketingProspectSchema,
   marketingProspectLifecycleStageEnum,
 } from "@shared/schema";
+import { patchSchema } from "@shared/patch-schema";
 
 const flagGate: RequestHandler = requireFeature("marketing_os");
 
-const idParam = z.string().uuid();
-const optUuid = z.string().uuid().optional();
+const idParam = z.string().guid();
+const optUuid = z.string().guid().optional();
 
 async function assertBrandOwned(brandId: string | undefined | null, orgId: string): Promise<void> {
   if (!brandId) return;
@@ -44,7 +45,7 @@ const createContactBody = insertMarketingProspectSchema
   .extend({
     lifecycleStage: z.enum(marketingProspectLifecycleStageEnum.enumValues).optional(),
   });
-const updateContactBody = createContactBody.partial();
+const updateContactBody = patchSchema(createContactBody);
 
 const listQuery = z.object({
   brandId: optUuid,
@@ -56,7 +57,7 @@ const listQuery = z.object({
 });
 
 const bulkUpdateBody = z.object({
-  ids: z.array(z.string().uuid()).min(1).max(1000),
+  ids: z.array(z.string().guid()).min(1).max(1000),
   patch: z
     .object({
       lifecycleStage: z.enum(marketingProspectLifecycleStageEnum.enumValues).optional(),
@@ -102,7 +103,7 @@ export function registerContactRoutes(app: Express): void {
         if (tagIdsParsed.length > 20) {
           return res.status(400).json({ message: "tagIds exceeds cap of 20" });
         }
-        const idSchema = z.array(z.string().uuid()).max(20);
+        const idSchema = z.array(z.string().guid()).max(20);
         const idCheck = idSchema.safeParse(tagIdsParsed);
         if (!idCheck.success) {
           return res.status(400).json({ message: "tagIds must be UUID strings" });

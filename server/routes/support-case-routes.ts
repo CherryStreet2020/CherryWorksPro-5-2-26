@@ -10,6 +10,7 @@ import {
   upsertSupportCaseTypeSchema,
   updateClientCaseSettingsSchema,
   SUPPORT_CASE_STATUSES, supportJiraConnections } from "@shared/schema";
+import { patchSchema } from "@shared/patch-schema";
 import * as cases from "../support-cases";
 import { importJiraIssues } from "../support-import";
 import { JiraClient, JiraHttpError, pullProject, MAX_ISSUES } from "../support-jira";
@@ -130,7 +131,7 @@ export function registerSupportCaseRoutes(app: Express) {
 
   app.patch("/api/support/types/:id", requireAuth, requireManagerOrAbove, requireTier("PROFESSIONAL"), async (req, res) => {
     try {
-      const parsed = upsertSupportCaseTypeSchema.partial().parse(req.body);
+      const parsed = patchSchema(upsertSupportCaseTypeSchema).parse(req.body);
       const row = await cases.updateType(req.session.orgId!, req.params.id as string, parsed);
       if (!row) return res.status(404).json({ message: "Case type not found" });
       return res.json(row);

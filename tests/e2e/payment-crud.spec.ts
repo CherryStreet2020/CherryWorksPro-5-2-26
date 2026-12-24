@@ -1,5 +1,5 @@
 import { test, expect } from "../helpers/po/fixtures";
-import { postJson, seedSentInvoice } from "./_helpers";
+import { dayFromNow, postJson, seedSentInvoice } from "./_helpers";
 
 test("Record payment → verify PAID → refund → verify status reverts", async ({
   isolatedOrg,
@@ -13,7 +13,7 @@ test("Record payment → verify PAID → refund → verify status reverts", asyn
   const paymentRes = await postJson(isolatedOrg, "/api/payments", {
     invoiceId: invoice.id,
     amount: outstanding,
-    date: "2026-03-01",
+    date: dayFromNow(0),
     method: "CHECK",
     notes: "E2E test payment",
   });
@@ -56,7 +56,7 @@ test("Stripe payment refund is rejected", async ({ isolatedOrg }) => {
   const payRes = await postJson(isolatedOrg, "/api/payments", {
     invoiceId: invoice.id,
     amount: Number(invoice.total),
-    date: "2026-03-01",
+    date: dayFromNow(0),
     method: "CHECK",
   });
   expect(payRes.ok()).toBeTruthy();

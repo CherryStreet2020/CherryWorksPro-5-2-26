@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { TEST_BASE as BASE } from "../helpers/base";
 const LOGIN_EMAIL = "admin.test@cwpro.dev";
@@ -6,6 +6,8 @@ const LOGIN_PASSWORD = "admin123";
 const FAKE_UUID = "00000000-0000-0000-0000-000000000000";
 
 let cookies = "";
+let csrfToken = "";
+let clientId = "";
 let realInvoiceId = "";
 let realProjectId = "";
 
@@ -17,22 +19,45 @@ async function login() {
   });
   const setCookie = res.headers.getSetCookie?.() || [];
   cookies = setCookie.map((c: string) => c.split(";")[0]).join("; ");
+  csrfToken = res.headers.get("x-csrf-token") || "";
 }
 
 function authHeaders(): Record<string, string> {
   return { Cookie: cookies };
 }
 
+async function create(path: string, body: object): Promise<string> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+    body: JSON.stringify(body),
+  });
+  const created = await res.json();
+  if (!res.ok) throw new Error(`POST ${path}: ${res.status} ${JSON.stringify(created)}`);
+  return created.id;
+}
+
+// Own project, not "whatever the list returns first": another file running in
+// parallel can delete a borrowed one between the lookup and the check.
 beforeAll(async () => {
   await login();
+  const name = `Get By Id ${Date.now()}`;
+  clientId = await create("/api/clients", { name });
+  realProjectId = await create("/api/projects", { clientId, name, status: "ACTIVE" });
 
+  // The invoice is borrowed: creating one here can take the number another
+  // file's invoice is about to use (numbers are read, then saved separately).
   const invRes = await fetch(`${BASE}/api/invoices`, { headers: authHeaders() });
   const invoices = await invRes.json();
   if (invoices.length > 0) realInvoiceId = invoices[0].id;
+});
 
-  const projRes = await fetch(`${BASE}/api/projects`, { headers: authHeaders() });
-  const projects = await projRes.json();
-  if (projects.length > 0) realProjectId = projects[0].id;
+afterAll(async () => {
+  const paths = [`/api/projects/${realProjectId}`, `/api/clients/${clientId}`];
+  for (const path of paths) {
+    if (path.endsWith("/")) continue;
+    await fetch(`${BASE}${path}`, { method: "DELETE", headers: { ...authHeaders(), "X-CSRF-Token": csrfToken } }).catch(() => {});
+  }
 });
 
 describe("GET /api/invoices/:id", () => {

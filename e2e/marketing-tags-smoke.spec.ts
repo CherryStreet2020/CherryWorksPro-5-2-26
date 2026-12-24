@@ -16,10 +16,9 @@ process.env.VITE_MARKETING_OS_ENABLED = "true";
 
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 async function login(request: APIRequestContext) {
   const r = await request.post(`${BASE}/api/auth/login`, {
@@ -114,15 +113,15 @@ test.describe("Marketing OS — tags smoke (Sprint 2d)", () => {
       (t) => t.id === tagA.id,
     );
     expect(found).toBeDefined();
-    expect(found.contactCount).toBe(0);
-    expect(found.lastUsedAt).toBeNull();
+    expect(found!.contactCount).toBe(0);
+    expect(found!.lastUsedAt).toBeNull();
 
     // ── bulk-tag op=assign ─────────────────────────────────────────────
     const bulkAssign = await request.post(`${BASE}/api/marketing/contacts/bulk-tag`, {
       headers,
       data: {
         brandId: brandA.id,
-        contactIds: [c1.id, c2.id],
+        prospectIds: [c1.id, c2.id],
         tagIds: [tagA.id],
         op: "assign",
       },
@@ -145,7 +144,7 @@ test.describe("Marketing OS — tags smoke (Sprint 2d)", () => {
       headers,
       data: {
         brandId: brandA.id,
-        contactIds: [c1.id],
+        prospectIds: [c1.id],
         tagIds: [tagB.id],
         op: "assign",
       },
@@ -166,7 +165,7 @@ test.describe("Marketing OS — tags smoke (Sprint 2d)", () => {
       headers,
       data: {
         brandId: brandA.id,
-        contactIds: [c1.id],
+        prospectIds: [c1.id],
         tagIds: overCapTagIds,
         op: "assign",
       },
@@ -178,7 +177,7 @@ test.describe("Marketing OS — tags smoke (Sprint 2d)", () => {
       headers,
       data: {
         brandId: brandA.id,
-        contactIds: [c1.id],
+        prospectIds: [c1.id],
         tagIds: [tagA.id],
         op: "unassign",
       },

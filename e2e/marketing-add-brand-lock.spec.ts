@@ -14,10 +14,9 @@ process.env.VITE_MARKETING_OS_ENABLED = "true";
 
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 async function login(request: APIRequestContext) {
   const r = await request.post(`${BASE}/api/auth/login`, {
@@ -83,7 +82,7 @@ test.describe("Marketing OS — create dialogs lock to active brand", () => {
     await page.fill('[data-testid="input-email"]', ADMIN_EMAIL);
     await page.fill('[data-testid="input-password"]', ADMIN_PASS);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 15000 });
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     // ─── Contacts ────────────────────────────────────────────────────────
     await page.goto("/marketing/contacts");
@@ -100,8 +99,11 @@ test.describe("Marketing OS — create dialogs lock to active brand", () => {
     const contactFirst = `Locky${RUN}`;
     await page.fill('[data-testid="input-add-firstName"]', contactFirst);
     await page.fill('[data-testid="input-add-lastName"]', "Tester");
+    const contactSaved = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/api/marketing/contacts"),
+    );
     await page.click('[data-testid="button-submit-add-contact"]');
-    await page.waitForLoadState("networkidle", { timeout: 10000 });
+    expect((await contactSaved).status()).toBe(201);
 
     // Confirm the contact landed under brand A (not brand B).
     const contactsARes = await request.get(`${BASE}/api/marketing/contacts?brandId=${brandA.id}`);
@@ -133,8 +135,11 @@ test.describe("Marketing OS — create dialogs lock to active brand", () => {
 
     const companyName = `LockyCo ${RUN}`;
     await page.fill('[data-testid="input-add-name"]', companyName);
+    const companySaved = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/api/marketing/companies"),
+    );
     await page.click('[data-testid="button-submit-add-company"]');
-    await page.waitForLoadState("networkidle", { timeout: 10000 });
+    expect((await companySaved).status()).toBe(201);
 
     const companiesARes = await request.get(`${BASE}/api/marketing/companies?brandId=${brandA.id}`);
     expect(companiesARes.status()).toBe(200);

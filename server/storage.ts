@@ -405,6 +405,12 @@ type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0
  * time entries are already linked to a non-VOID payout. Callers map it to HTTP 409
  * (manual payout) or skip the team member (invoice auto-payout).
  */
+type NewInvoice = Omit<InsertInvoice, "number"> & { number?: string };
+type NewInvoiceRow = Omit<typeof invoices.$inferInsert, "number"> & { number?: string };
+
+/** Advisory lock class; 200001 and 200002 guard recurring invoice generation. */
+const INVOICE_NUMBER_LOCK = 200003;
+
 export class PayoutEntriesAlreadyPaidError extends Error {
   constructor(public readonly conflictingTimeEntryIds: string[]) {
     super(`Time entries already paid in a non-void payout: ${conflictingTimeEntryIds.join(", ")}`);
@@ -674,19 +680,39 @@ export class DatabaseStorage {
     };
   }
 
+  /**
+   * All or nothing: a refused or failed delete leaves the client untouched.
+   * Contacts, notes and activity history go with the client. Anything
+   * financial or customer-facing blocks the delete instead. Portal blocks and
+   * SLA overrides follow their own ON DELETE rules.
+   */
   async deleteClient(id: string, orgId: string): Promise<{ deleted: boolean; conflict?: string }> {
-    const projectRefs = await db.select({ id: projects.id }).from(projects).where(and(eq(projects.clientId, id), eq(projects.orgId, orgId))).limit(1);
-    if (projectRefs.length > 0) return { deleted: false, conflict: "projects" };
+    return db.transaction(async (tx) => {
+      // Locks the client row, so nothing new can be linked to it between the
+      // checks and the delete.
+      const [client] = await tx.select({ id: clients.id }).from(clients)
+        .where(and(eq(clients.id, id), eq(clients.orgId, orgId))).for("update");
+      if (!client) return { deleted: true };
 
-    const invoiceRefs = await db.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.clientId, id), eq(invoices.orgId, orgId))).limit(1);
-    if (invoiceRefs.length > 0) return { deleted: false, conflict: "invoices" };
+      const blockers = [
+        ["projects", projects],
+        ["invoices", invoices],
+        ["estimates", estimates],
+        ["recurring invoices", recurringInvoiceTemplates],
+        ["expenses", expenses],
+        ["support cases", supportCases],
+      ] as const;
+      for (const [conflict, table] of blockers) {
+        const [ref] = await tx.select({ id: table.id }).from(table).where(eq(table.clientId, id)).limit(1);
+        if (ref) return { deleted: false, conflict };
+      }
 
-    const estimateRefs = await db.select({ id: estimates.id }).from(estimates).where(and(eq(estimates.clientId, id), eq(estimates.orgId, orgId))).limit(1);
-    if (estimateRefs.length > 0) return { deleted: false, conflict: "estimates" };
-
-    await db.delete(clientContacts).where(and(eq(clientContacts.clientId, id), eq(clientContacts.orgId, orgId)));
-    await db.delete(clients).where(and(eq(clients.id, id), eq(clients.orgId, orgId)));
-    return { deleted: true };
+      await tx.delete(clientActivities).where(eq(clientActivities.clientId, id));
+      await tx.delete(clientNotes).where(eq(clientNotes.clientId, id));
+      await tx.delete(clientContacts).where(eq(clientContacts.clientId, id));
+      await tx.delete(clients).where(eq(clients.id, id));
+      return { deleted: true };
+    });
   }
 
   async getContactsByClient(clientId: string, orgId: string): Promise<ClientContact[]> {
@@ -1544,11 +1570,9 @@ export class DatabaseStorage {
   async duplicateInvoice(id: string, orgId: string): Promise<any> {
     const source = await this.getInvoice(id, orgId);
     if (!source) return undefined;
-    const newNumber = await this.getNextInvoiceNumber(orgId);
-    const [newInvoice] = await db.insert(invoices).values({
+    const newInvoice = await this.insertInvoice({
       orgId,
       clientId: source.clientId,
-      number: newNumber,
       status: "DRAFT" as any,
       issuedDate: new Date().toISOString().split("T")[0],
       dueDate: source.dueDate || new Date().toISOString().split("T")[0],
@@ -1561,7 +1585,7 @@ export class DatabaseStorage {
       total: source.total,
       paidAmount: "0",
       notes: source.notes,
-    }).returning();
+    });
     for (const line of source.lines) {
       await db.insert(invoiceLines).values({
         orgId,
@@ -1577,14 +1601,28 @@ export class DatabaseStorage {
     return this.getInvoice(newInvoice.id, orgId);
   }
 
-  async createInvoice(data: InsertInvoice): Promise<Invoice> {
+  /** Leave `number` out to get the org's next one; imports pass their own. */
+  async createInvoice(data: NewInvoice): Promise<Invoice> {
     if (data.issuedDate && data.orgId) {
       if (await this.isDateInClosedPeriod(data.orgId, data.issuedDate)) {
         throw new Error(`Period is closed — cannot modify ${data.issuedDate}`);
       }
     }
-    const [invoice] = await db.insert(invoices).values(data).returning();
-    return invoice;
+    return this.insertInvoice(data);
+  }
+
+  /**
+   * Picks the number and saves the invoice under one per-org lock. Reading the
+   * number first and inserting later let two simultaneous invoices pick the
+   * same one. The lock is held until commit, so the next caller sees this row.
+   */
+  private async insertInvoice(data: NewInvoiceRow): Promise<Invoice> {
+    return db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${INVOICE_NUMBER_LOCK}, hashtext(${data.orgId}))`);
+      const number = data.number ?? (await this.computeNextInvoiceNumber(tx, data.orgId));
+      const [invoice] = await tx.insert(invoices).values({ ...data, number }).returning();
+      return invoice;
+    });
   }
 
   private async guardInvoiceLinePeriod(invoiceId: string, orgId: string): Promise<void> {
@@ -1867,33 +1905,26 @@ export class DatabaseStorage {
     return rev;
   }
 
+  /** Preview only: the number is not reserved. Create with createInvoice. */
   async getNextInvoiceNumber(orgId: string): Promise<string> {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const result = await client.query('SELECT number FROM invoices WHERE org_id = $1 FOR UPDATE', [orgId]);
-      const org = await this.getOrg(orgId);
-      const prefix = org?.invoicePrefix || "INV-";
-      let maxNum = 0;
-      const existingNumbers = new Set<string>();
-      for (const row of result.rows) {
-        existingNumbers.add(row.number);
-        if (row.number && row.number.startsWith(prefix)) {
-          const match = row.number.slice(prefix.length).match(/^(\d+)$/);
-          if (match) { const num = parseInt(match[1], 10); if (num > maxNum) maxNum = num; }
-        }
-      }
-      let nextNum = maxNum + 1;
-      let candidate = `${prefix}${String(nextNum).padStart(4, "0")}`;
-      while (existingNumbers.has(candidate)) { nextNum++; candidate = `${prefix}${String(nextNum).padStart(4, "0")}`; }
-      await client.query('COMMIT');
-      return candidate;
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
+    return this.computeNextInvoiceNumber(db, orgId);
+  }
+
+  private async computeNextInvoiceNumber(executor: Pick<typeof db, "select">, orgId: string): Promise<string> {
+    const [org] = await executor.select({ prefix: orgs.invoicePrefix }).from(orgs).where(eq(orgs.id, orgId));
+    const rows = await executor.select({ number: invoices.number }).from(invoices).where(eq(invoices.orgId, orgId));
+    const prefix = org?.prefix || "INV-";
+    const existingNumbers = new Set(rows.map((row) => row.number));
+    let maxNum = 0;
+    for (const { number } of rows) {
+      if (!number?.startsWith(prefix)) continue;
+      const match = number.slice(prefix.length).match(/^(\d+)$/);
+      if (match) maxNum = Math.max(maxNum, parseInt(match[1], 10));
     }
+    let nextNum = maxNum + 1;
+    let candidate = `${prefix}${String(nextNum).padStart(4, "0")}`;
+    while (existingNumbers.has(candidate)) { nextNum++; candidate = `${prefix}${String(nextNum).padStart(4, "0")}`; }
+    return candidate;
   }
 
   async getOutstandingAR(orgId: string): Promise<number> {

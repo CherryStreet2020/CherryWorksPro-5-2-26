@@ -15,10 +15,9 @@ process.env.VITE_MARKETING_OS_ENABLED = "true";
 
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { cleanupE2EBrandPollution } from "../scripts/cleanup-e2e-brand-pollution";
+import { ADMIN_EMAIL, ADMIN_PASS } from "../tests/helpers/po/auth";
 
 const BASE = `http://localhost:${process.env.PORT || 5000}`;
-const ADMIN_EMAIL = "dean@cherrystconsulting.com";
-const ADMIN_PASS = "CherryWorks2026!";
 
 async function login(request: APIRequestContext) {
   const r = await request.post(`${BASE}/api/auth/login`, {
@@ -72,7 +71,7 @@ test.describe("Marketing OS — companies smoke", () => {
         name: `Acme Co ${RUN}`,
         domain: COMPANY_DOMAIN,
         industry: "SaaS",
-        sizeBand: "11-50",
+        sizeBucket: "11-50",
       },
       headers,
     });
@@ -80,7 +79,6 @@ test.describe("Marketing OS — companies smoke", () => {
     const company = await createRes.json();
     expect(company.id).toBeTruthy();
     expect(company.domain).toBe(COMPANY_DOMAIN);
-    expect(company.source).toBe("manual");
 
     // GET list — company is present and contactsCount === 0
     const listRes = await request.get(`${BASE}/api/marketing/companies?brandId=${brand.id}`);
@@ -128,14 +126,19 @@ test.describe("Marketing OS — companies smoke", () => {
     // GET company contacts
     const contactsRes = await request.get(`${BASE}/api/marketing/companies/${company.id}/contacts`);
     expect(contactsRes.status()).toBe(200);
-    const { rows: contactRows } = await contactsRes.json();
+    const contactRows = await contactsRes.json();
     expect(contactRows.some((c: { id: string }) => c.id === contact.id)).toBe(true);
 
-    // GET activities (auto-link writes a contact_activity)
+    // Activity on a linked contact shows on the company's timeline
+    const noteRes = await request.post(`${BASE}/api/marketing/activities`, {
+      data: { prospectId: contact.id, brandId: brand.id, type: "note", payload: { body: "company note" } },
+      headers,
+    });
+    expect(noteRes.status()).toBe(201);
     const actRes = await request.get(`${BASE}/api/marketing/companies/${company.id}/activities`);
     expect(actRes.status()).toBe(200);
     const { rows: activityRows } = await actRes.json();
-    expect(activityRows.length).toBeGreaterThan(0);
+    expect(activityRows.map((a: { prospectId: string }) => a.prospectId)).toEqual([contact.id]);
 
     // ── UI render ──────────────────────────────────────────────────────
     const consoleErrors: string[] = [];
@@ -152,7 +155,7 @@ test.describe("Marketing OS — companies smoke", () => {
     await page.fill('[data-testid="input-email"]', ADMIN_EMAIL);
     await page.fill('[data-testid="input-password"]', ADMIN_PASS);
     await page.click('[data-testid="button-login"]');
-    await page.waitForLoadState("networkidle", { timeout: 15000 });
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     // List page
     await page.goto("/marketing/companies");

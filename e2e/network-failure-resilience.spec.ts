@@ -82,8 +82,12 @@ anonTest.describe("Network failure — public signup form", () => {
     );
     await submit.click();
     const retryResp = await retry;
-    expect(retryResp.status()).toBeLessThan(500);
     expect(ab.attempts()).toBe(2);
+    anonTest.skip(
+      retryResp.status() === 503 && !process.env.STRIPE_SECRET_KEY,
+      "Signup creates a Stripe customer: STRIPE_SECRET_KEY is not set",
+    );
+    expect(retryResp.status()).toBeLessThan(500);
 
     expect(
       errs.filter((m) => !/Failed to load resource/i.test(m)),

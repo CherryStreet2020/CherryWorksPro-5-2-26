@@ -26,11 +26,12 @@ import { requireAuth, requireAdminOrManager, sanitizeErrorMessage } from "../mid
 import { requireFeature } from "../../services/entitlements";
 import { normalizeDomain } from "../../lib/domains";
 import { insertMarketingCompanySchema } from "@shared/schema";
+import { patchSchema } from "@shared/patch-schema";
 
 const flagGate: RequestHandler = requireFeature("marketing_os");
 
-const idParam = z.string().uuid();
-const optUuid = z.string().uuid().optional();
+const idParam = z.string().guid();
+const optUuid = z.string().guid().optional();
 
 async function assertBrandOwned(brandId: string | undefined | null, orgId: string): Promise<void> {
   if (!brandId) return;
@@ -61,7 +62,7 @@ const createCompanyBody = insertMarketingCompanySchema
   .extend({
     domain: domainField,
   });
-const updateCompanyBody = createCompanyBody.partial();
+const updateCompanyBody = patchSchema(createCompanyBody);
 
 const listQuery = z.object({
   brandId: optUuid,

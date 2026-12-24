@@ -50,7 +50,7 @@ test.describe("Login — defensive single-workspace auto-pick", () => {
     // intermediate `state-auto-pick` UI. Without this the stubbed
     // success could race the assertion and fulfill before React
     // ever paints the auto-pick panel, making the test flaky.
-    let releaseAutoPick: (() => void) | null = null;
+    let releaseAutoPick: () => void = () => {};
     const autoPickReleased = new Promise<void>((resolve) => {
       releaseAutoPick = resolve;
     });
@@ -141,7 +141,7 @@ test.describe("Login — defensive single-workspace auto-pick", () => {
 
     // Now let the held auto-pick response complete so the app can
     // finalize the session and navigate off /login.
-    releaseAutoPick?.();
+    releaseAutoPick();
 
     // The page must leave /login on its own — no user click required.
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
