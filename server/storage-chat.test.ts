@@ -44,7 +44,7 @@ vi.mock("./db", () => ({
 
 // Import AFTER mocks — DatabaseStorage will see the mocked db.
 import { DatabaseStorage } from "./storage";
-import { marketingProspects, marketingChatConversations, marketingChatMessages, brands } from "@shared/schema";
+import { contactActivities, marketingProspects, marketingChatConversations, marketingChatMessages, brands } from "@shared/schema";
 
 const storage = new DatabaseStorage();
 
@@ -282,10 +282,17 @@ describe("softCreateProspectFromChat", () => {
       capturedInsertTable = table;
       return { values: valuesFn };
     });
+    const activityValues = vi.fn(async () => undefined);
+    insertMock.mockReturnValueOnce({ values: activityValues });
 
     const r = await storage.softCreateProspectFromChat(params);
 
     expect(r).toEqual({ id: "prospect-new", created: true });
+    // The new contact's history starts with a contact_created entry.
+    expect(insertMock).toHaveBeenLastCalledWith(contactActivities);
+    expect(activityValues).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: "org-1", brandId: "brand-1", prospectId: "prospect-new", type: "contact_created",
+    }));
     // Must run inside a transaction so the existence check and the
     // insert see the same snapshot.
     expect(transactionMock).toHaveBeenCalledTimes(1);
@@ -362,19 +369,16 @@ describe("softCreateProspectFromChat", () => {
 
   it("HR4: never targets brands or chat_message tables for the lead-capture write", async () => {
     selectMock.mockReturnValueOnce(selectChainReturning([]));
-    let capturedInsertTable: any = null;
-    insertMock.mockImplementationOnce((table: any) => {
-      capturedInsertTable = table;
-      return {
-        values: vi.fn(() => ({
-          returning: vi.fn(async () => [{ id: "p1" }]),
-        })),
-      };
-    });
+    insertMock.mockImplementation(() => ({
+      values: vi.fn(() => ({
+        returning: vi.fn(async () => [{ id: "p1" }]),
+      })),
+    }));
     await storage.softCreateProspectFromChat(params);
-    expect(capturedInsertTable).not.toBe(brands);
-    expect(capturedInsertTable).not.toBe(marketingChatConversations);
-    expect(capturedInsertTable).not.toBe(marketingChatMessages);
-    expect(capturedInsertTable).toBe(marketingProspects);
+    const tables = insertMock.mock.calls.map(([table]) => table);
+    expect(tables).not.toContain(brands);
+    expect(tables).not.toContain(marketingChatConversations);
+    expect(tables).not.toContain(marketingChatMessages);
+    expect(tables).toEqual([marketingProspects, contactActivities]);
   });
 });

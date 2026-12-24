@@ -48,7 +48,6 @@ test.describe("Team Member Experience", () => {
     // App bug, not a test problem: in app-sidebar.tsx the Work and Personal
     // sections are open to everyone, but their items lack `teamVisible`, so
     // team members never see them.
-    test.fixme(true, "App bug: team members have no sidebar links to Dashboard, Time Tracking or Expenses");
     const tm = await addUserToIsolatedOrg(isolatedOrg.orgId, "TEAM_MEMBER");
     await loginTeamMemberViaPage(page, tm.email, tm.password);
     for (const link of ["dashboard", "time-tracking", "expenses", "expense-reports", "notifications"]) {

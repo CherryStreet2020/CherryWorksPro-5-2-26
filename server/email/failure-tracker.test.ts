@@ -1434,6 +1434,26 @@ describe("masked-recipient suppressions", () => {
     expect(await addMaskedRecipientSuppression("org-a", "")).toBeNull();
   });
 
+  it("sees blocks another running copy of the app adds or removes", async () => {
+    const { isRecipientSuppressed, listMaskedRecipientSuppressions, maskRecipient, recipientHashFor } =
+      await import("./failure-tracker");
+    const address = "elsewhere@example.com";
+    const hash = recipientHashFor(address)!;
+    // This copy has already loaded its (empty) list.
+    expect(await isRecipientSuppressed("org-two-copies", address)).toBeNull();
+
+    // The other copy writes straight to the shared table.
+    await db.insert(emailRecipientSuppressions).values({
+      orgId: "org-two-copies", hash, maskedRecipient: maskRecipient(address)!, reason: "manual:test",
+    });
+    expect(await isRecipientSuppressed("org-two-copies", address)).not.toBeNull();
+    expect(await listMaskedRecipientSuppressions("org-two-copies")).toHaveLength(1);
+
+    await db.delete(emailRecipientSuppressions).where(eq(emailRecipientSuppressions.orgId, "org-two-copies"));
+    expect(await isRecipientSuppressed("org-two-copies", address)).toBeNull();
+    expect(await listMaskedRecipientSuppressions("org-two-copies")).toEqual([]);
+  });
+
   it("persists suppressions and counter increments across a simulated restart", async () => {
     const {
       addMaskedRecipientSuppression,

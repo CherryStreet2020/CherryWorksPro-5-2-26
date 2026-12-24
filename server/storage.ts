@@ -1261,15 +1261,25 @@ export class DatabaseStorage {
     return updated;
   }
 
-  async addProjectMember(data: InsertProjectMember): Promise<ProjectMember> {
+  /**
+   * Adds someone to a project. If they are already on it, the rates given now
+   * replace the old ones; a rate that was not given (a zero bill rate, or a
+   * cost rate marked as the person's default) leaves the old one alone.
+   */
+  async addProjectMember(
+    data: InsertProjectMember,
+    opts: { costRateIsDefault?: boolean } = {},
+  ): Promise<ProjectMember> {
     const [member] = await db
       .insert(projectMembers)
       .values(data)
       .onConflictDoUpdate({
         target: [projectMembers.projectId, projectMembers.userId],
         set: {
-          hourlyRate: sql`GREATEST(${projectMembers.hourlyRate}, EXCLUDED.hourly_rate)`,
-          costRateHourly: sql`GREATEST(${projectMembers.costRateHourly}, EXCLUDED.cost_rate_hourly)`,
+          hourlyRate: sql`COALESCE(NULLIF(EXCLUDED.hourly_rate, 0), ${projectMembers.hourlyRate})`,
+          costRateHourly: opts.costRateIsDefault
+            ? sql`COALESCE(NULLIF(${projectMembers.costRateHourly}, 0), EXCLUDED.cost_rate_hourly)`
+            : sql`EXCLUDED.cost_rate_hourly`,
         },
       })
       .returning();
@@ -9002,9 +9012,30 @@ export class DatabaseStorage {
 
   async createProspect(
     data: InsertMarketingProspect,
-    opts: { companyName?: string | null } = {},
+    opts: {
+      companyName?: string | null;
+      /** Who added the contact, for its timeline. */
+      actorId?: string | null;
+      /** False when the caller logs its own event (an import logs `imported`). */
+      logCreated?: boolean;
+    } = {},
   ): Promise<MarketingProspect> {
-    const [row] = await db.insert(marketingProspects).values(data).returning();
+    const row = await db.transaction(async (tx) => {
+      const [created] = await tx.insert(marketingProspects).values(data).returning();
+      if (opts.logCreated !== false) {
+        // Not through createActivity: being added is not activity by the
+        // contact, so lastActivityAt stays as the caller set it.
+        await tx.insert(contactActivities).values({
+          orgId: created.orgId,
+          brandId: created.brandId,
+          prospectId: created.id,
+          type: "contact_created",
+          payload: {},
+          actorId: opts.actorId ?? null,
+        });
+      }
+      return created;
+    });
     // Sprint 2o.0 5b1c.1 (Blocker A): brand-stats contactCount now reflects
     // marketing_prospects, so prospect mutations must invalidate the cache.
     invalidateBrandStatsCache(row.orgId);
@@ -9612,6 +9643,9 @@ export class DatabaseStorage {
             lastActivityAt: now,
           })
           .returning({ id: marketingProspects.id });
+        await tx.insert(contactActivities).values({
+          orgId, brandId, prospectId: created.id, type: "contact_created", payload: {}, actorId: null,
+        });
         invalidateBrandStatsCache(orgId);
         return { id: created.id, created: true };
       } catch (err: any) {

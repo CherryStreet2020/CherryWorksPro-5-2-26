@@ -26,7 +26,7 @@ test.describe("Marketing OS — contacts import wizard", () => {
           { "First Name": "New", "Last Name": "L", "Email": "new1@example.test" },
           { "First Name": "Other", "Last Name": "L", "Email": "new2@example.test" },
           { "First Name": "Existing", "Last Name": "P", "Email": "existing@example.test" },
-          { "First Name": "", "Last Name": "Nope", "Email": "noname@example.test" },
+          { "First Name": "Bad", "Last Name": "Address", "Email": "not-an-email" },
         ],
       },
     });
@@ -83,7 +83,7 @@ test.describe("Marketing OS — contacts import wizard", () => {
         rows: [
           { "First Name": "Alpha", "Last Name": "L", "Email": "alpha@e2e.test" },
           { "First Name": "Beta", "Last Name": "L", "Email": "beta@e2e.test" },
-          { "First Name": "", "Last Name": "Bad", "Email": "bad@e2e.test" },
+          { "First Name": "Bad", "Last Name": "Address", "Email": "not-an-email" },
         ],
       },
     })).json();

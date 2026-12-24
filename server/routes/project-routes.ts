@@ -266,7 +266,7 @@ app.post(
         userId: parsed.userId,
         hourlyRate: parsed.hourlyRate.toFixed(2),
         costRateHourly: costRate.toFixed(2),
-      });
+      }, { costRateIsDefault: parsed.costRateHourly == null });
       const currentUser = await storage.getUserById(req.session.userId!);
       return res.json(stripCostFieldsForRole(member, currentUser?.role));
     } catch (err: any) {

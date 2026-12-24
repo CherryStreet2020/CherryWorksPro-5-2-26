@@ -218,6 +218,16 @@ async function hydrateSuppressionsFromDb(): Promise<void> {
   }
 }
 
+/**
+ * Load the list again so an admin sees blocks made by every running copy of
+ * the app. Waits for counter updates still being saved, or they would be lost.
+ */
+async function refreshSuppressions(): Promise<void> {
+  await Promise.all(Array.from(pendingSuppressedSendWrites));
+  hydrationPromise = hydrateSuppressionsFromDb();
+  await hydrationPromise;
+}
+
 async function ensureSuppressionsHydrated(): Promise<void> {
   if (!hydrationPromise) hydrationPromise = hydrateSuppressionsFromDb();
   await hydrationPromise;
@@ -263,8 +273,6 @@ export async function addMaskedRecipientSuppression(
   if (!hash) return null;
   await ensureSuppressionsHydrated();
   const key = suppressionKey(orgId, hash);
-  const existing = maskedRecipientSuppressions.get(key);
-  if (existing) return { ...existing };
 
   const reason = opts.reason?.trim() || "manual:admin";
   const addedBy = opts.addedBy ?? null;
@@ -341,7 +349,7 @@ export async function removeMaskedRecipientSuppression(
 export async function listMaskedRecipientSuppressions(
   orgId: string,
 ): Promise<MaskedRecipientSuppression[]> {
-  await ensureSuppressionsHydrated();
+  await refreshSuppressions();
   const out: MaskedRecipientSuppression[] = [];
   for (const entry of maskedRecipientSuppressions.values()) {
     if (entry.orgId === orgId) out.push({ ...entry });
@@ -357,7 +365,32 @@ export async function isRecipientSuppressed(
   const hash = recipientHashFor(rawRecipient);
   if (!hash) return null;
   await ensureSuppressionsHydrated();
-  const entry = maskedRecipientSuppressions.get(suppressionKey(orgId, hash));
+  const key = suppressionKey(orgId, hash);
+  // Ask the database every time: another running copy of the app may have
+  // added or removed a block since this one loaded the list. If the database
+  // cannot answer, fall back to what this copy already knows.
+  try {
+    const [row] = await db
+      .select()
+      .from(emailRecipientSuppressions)
+      .where(
+        and(
+          eq(emailRecipientSuppressions.orgId, orgId),
+          eq(emailRecipientSuppressions.hash, hash),
+        ),
+      )
+      .limit(1);
+    if (!row) maskedRecipientSuppressions.delete(key);
+    else if (!maskedRecipientSuppressions.has(key)) maskedRecipientSuppressions.set(key, rowToEntry(row));
+  } catch (err) {
+    structuredLog({
+      level: "error",
+      event: "EMAIL_RECIPIENT_SUPPRESSION_LOOKUP_FAILED",
+      orgId,
+      errorCode: redactErrorCode(err),
+    });
+  }
+  const entry = maskedRecipientSuppressions.get(key);
   return entry ? { ...entry } : null;
 }
 

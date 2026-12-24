@@ -154,7 +154,7 @@ export function registerProspectRoutes(app: Express): void {
       const body = createProspectBody.parse(req.body);
       await assertBrandOwned(body.brandId, orgId);
       await assertCompanyOwned(body.companyId, orgId);
-      const created = await storage.createProspect({ ...body, orgId });
+      const created = await storage.createProspect({ ...body, orgId }, { actorId: req.session.userId ?? null });
       return res.status(201).json(created);
     } catch (err: any) {
       if (err?.code === "23505") {

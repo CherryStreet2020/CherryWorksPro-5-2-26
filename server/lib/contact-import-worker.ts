@@ -227,7 +227,7 @@ export async function runContactImportJob(
               if (restored) await storage.linkProspectToCompany(restored, { companyName });
               id = deletedId;
             } else {
-              id = (await storage.createProspect(values, { companyName })).id;
+              id = (await storage.createProspect(values, { companyName, logCreated: false })).id;
             }
             created++;
             taggableProspectIds.push(id);

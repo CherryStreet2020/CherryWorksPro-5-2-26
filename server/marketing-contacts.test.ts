@@ -220,16 +220,25 @@ describe("activities storage — createContactActivity / listContactActivities",
     expect(a1.id).toBeTruthy();
 
     const list = await storage.listContactActivities(ORG_A, c.id);
-    expect(list.length).toBe(1);
-    expect(list[0].type).toBe("note_added");
+    expect(list.map((a) => a.type).sort()).toEqual(["contact_created", "note_added"]);
 
     const reread = await storage.getProspect(c.id, ORG_A);
     expect(reread?.lastActivityAt).toBeTruthy();
   });
 
-  // dropped: PSO-only `contact_created` auto-emit assertion. createProspect
-  // does not auto-emit a system activity; the equivalent would be a new
-  // `prospect_created` emission contract, out of scope for 5b1c.
+  it("createProspect logs contact_created once, unless the caller logs its own event", async () => {
+    const logged = await storage.createProspect({ orgId: ORG_A, brandId: brandA.id, firstName: "New", lastName: RUN_TAG });
+    const imported = await storage.createProspect(
+      { orgId: ORG_A, brandId: brandA.id, firstName: "Imported", lastName: RUN_TAG },
+      { logCreated: false },
+    );
+    createdContactIds.push(logged.id, imported.id);
+
+    const [first, ...rest] = await storage.listContactActivities(ORG_A, logged.id);
+    expect(first).toMatchObject({ type: "contact_created", brandId: brandA.id, prospectId: logged.id });
+    expect(rest).toEqual([]);
+    expect(await storage.listContactActivities(ORG_A, imported.id)).toEqual([]);
+  });
 
   it("listContactActivities returns [] for a wrong-org prospect id", async () => {
     const c = await storage.createProspect({ orgId: ORG_B, brandId: brandB.id, firstName: "BAct", lastName: RUN_TAG });
